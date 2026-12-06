@@ -51,6 +51,11 @@ static BOOL KFNArabicUI(void) {
 static NSString *KFNArabicFooter(NSString *value) {
     if (!KFNArabicUI() || !value) return value;
     NSDictionary *t=@{
+      @"Enable the global battery circle on the Lock Screen, Home Screen and in apps. White when unplugged, green with a bolt when charging. The default 24pt size avoids covering Wi-Fi on iPhone X.":@"دائرة البطارية تظهر في شاشة القفل والرئيسية والتطبيقات. بيضاء بدون شاحن وخضراء مع الصاعقة عند الشحن. الحجم الافتراضي 24 لتجنب التداخل مع الواي فاي.",
+      @"Only cosmetic device/version text in Settings. Real iOS and hardware are unchanged.":@"تغيير شكلي للاسم والإصدار في الإعدادات فقط. نظام iOS والجهاز الحقيقي لا يتغيران.",
+      @"Customize the clock and wallpaper. Authentication and screen unlocking remain handled by iOS.":@"خصص الساعة والخلفية دون تغيير رمز القفل أو طريقة فتح الهاتف.",
+      @"Change values in Settings. Size 18–34 pt, X offset 0–35, Y offset -14–14. The right-side option can overlap time on some layouts.":@"تعديل الحجم والمكان: 18 إلى 34 للحجم و0 إلى 35 للأفقي وناقص 14 إلى 14 للعمودي. اليمين قد يتداخل مع الساعة.",
+      @"Restart the interface to apply some options. The package remains in the same rootless repository.":@"قد تحتاج بعض التغييرات إلى إعادة تشغيل الواجهة، والتويك يبقى بنفس المستودع.",
       @"Visual-only customization in Settings. Apps and system information stay unchanged.":@"تغييرات شكلية فقط داخل الإعدادات. التطبيقات والنظام الحقيقي لا يتغيران.",
       @"Tap an item to enter any label from this iPhone. Defaults: 26.0 and iPhone 18 Pro Max.":@"اضغط على الخيار لتعديله. القيم الافتراضية: iOS 26.0 و iPhone 18 Pro Max.",
       @"Apply / Respring refreshes Settings. Your actual iOS version and hardware model never change.":@"تطبيق التغييرات يعيد تشغيل الواجهة، ولا يغير إصدار النظام الحقيقي أو نوع الجهاز.",
@@ -64,6 +69,21 @@ static NSString *KFNArabicFooter(NSString *value) {
 static NSString *KFNArabicLabel(NSString *name) {
     if (!KFNArabicUI() || !name) return name;
     NSDictionary *translations=@{
+      @"General":@"عام",
+      @"Settings language":@"لغة الإعدادات",
+      @"Circular Battery":@"البطارية الدائرية",
+      @"Show circle everywhere":@"إظهار الدائرة في جميع الشاشات",
+      @"Place circle on the right":@"وضع الدائرة على اليمين",
+      @"Battery circle size":@"حجم دائرة البطارية",
+      @"Battery horizontal offset":@"إزاحة الدائرة أفقيا",
+      @"Battery vertical offset":@"إزاحة الدائرة عموديا",
+      @"Reset battery position":@"إعادة موضع البطارية الافتراضي",
+      @"Lock Screen":@"شاشة القفل",
+      @"Lock Screen tasks":@"مهام شاشة القفل",
+      @"Device labels":@"معلومات الجهاز الوهمية",
+      @"Advanced":@"خيارات متقدمة",
+      @"Legacy lock ring":@"مؤشر القفل القديم",
+      @"Show ring on old lock screen":@"مؤشر القفل القديم",
       @"Enable display changes":@"تفعيل تعديل معلومات الجهاز",
       @"Arabic interface":@"الواجهة باللغة العربية",
       @"Edit displayed values":@"تعديل معلومات الجهاز الظاهرة",
@@ -175,6 +195,27 @@ static NSString *KFNArabicLabel(NSString *name) {
             }
         }]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+
+- (void)editStatusBatterySize {
+    [self editValueForKey:CFSTR("statusBatterySize") title:@"Battery circle size" defaultText:@"24"];
+}
+- (void)editStatusBatteryOffsetX {
+    [self editValueForKey:CFSTR("statusBatteryOffsetX") title:@"Battery horizontal offset" defaultText:@"4"];
+}
+- (void)editStatusBatteryOffsetY {
+    [self editValueForKey:CFSTR("statusBatteryOffsetY") title:@"Battery vertical offset" defaultText:@"0"];
+}
+- (void)resetStatusBattery {
+    KFNSave(CFSTR("statusBatterySize"),@"24");
+    KFNSave(CFSTR("statusBatteryOffsetX"),@"4");
+    KFNSave(CFSTR("statusBatteryOffsetY"),@"0");
+    CFPreferencesSetAppValue(CFSTR("statusBatteryRightSide"),kCFBooleanFalse,kDomain);
+    CFPreferencesAppSynchronize(kDomain);
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                         kNotification,NULL,NULL,YES);
+    [self reloadSpecifiers];
 }
 
 - (void)editVersion {

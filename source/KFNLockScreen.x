@@ -476,8 +476,8 @@ static UIColor *KFNHexBackground(NSString *hex) {
     BOOL showTasks=KFNFlag(CFSTR("lockTasks"),YES) && !tall;
     self.digits.hidden=tall;
     // Avoid duplicate rings when the system-wide SpringBoard window is enabled.
-    self.circularBattery.hidden=(!KFNFlag(CFSTR("lockCircularBattery"),YES) ||
-                                  KFNFlag(CFSTR("statusBatteryEnabled"),YES));
+    // Single indicator for the entire phone: no duplicate lock-screen ring.
+    self.circularBattery.hidden=YES;
     self.tallClock.hidden=!tall;
     self.topLockIcon.hidden=!tall;
     // Retain native shortcut positions and touch targets in both styles.

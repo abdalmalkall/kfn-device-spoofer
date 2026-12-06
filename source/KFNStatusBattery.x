@@ -18,6 +18,29 @@ static BOOL KFNSBEnabled(void) {
     return enabled;
 }
 
+// Geometry and sizes are read from the same Preferences domain as the settings UI.
+// Supports both numeric and string values from PreferenceLoader.
+static CGFloat KFNSBValue(CFStringRef key, CGFloat fallback, CGFloat minValue, CGFloat maxValue) {
+    CFTypeRef object=CFPreferencesCopyAppValue(key,KFNSBDomain);
+    double number=fallback;
+    if (object) {
+        if (CFGetTypeID(object)==CFNumberGetTypeID())
+            CFNumberGetValue((CFNumberRef)object,kCFNumberDoubleType,&number);
+        else if (CFGetTypeID(object)==CFStringGetTypeID())
+            number=CFStringGetDoubleValue((CFStringRef)object);
+        CFRelease(object);
+    }
+    if (!isfinite(number)) number=fallback;
+    return (CGFloat)MAX(minValue,MIN(maxValue,number));
+}
+static BOOL KFNSBRightSide(void) {
+    CFTypeRef object=CFPreferencesCopyAppValue(CFSTR("statusBatteryRightSide"),KFNSBDomain);
+    BOOL value=(object && CFGetTypeID(object)==CFBooleanGetTypeID()) ?
+                     CFBooleanGetValue((CFBooleanRef)object) : NO;
+    if (object) CFRelease(object);
+    return value;
+}
+
 @interface KFNGlobalRing : UIView
 @property(nonatomic,strong) CAShapeLayer *track;
 @property(nonatomic,strong) CAShapeLayer *progress;
@@ -31,21 +54,21 @@ static BOOL KFNSBEnabled(void) {
     if ((self=[super initWithFrame:frame])) {
         self.userInteractionEnabled=NO;
         self.opaque=NO;
-        self.backgroundColor=[UIColor colorWithWhite:.045 alpha:.88];
+        self.backgroundColor=[UIColor colorWithWhite:0 alpha:.32];
         self.layer.cornerRadius=CGRectGetWidth(frame)*.5;
         self.layer.masksToBounds=NO;
 
         _track=[CAShapeLayer layer];
         _track.fillColor=[UIColor clearColor].CGColor;
         _track.strokeColor=[UIColor colorWithWhite:1 alpha:.25].CGColor;
-        _track.lineWidth=3.3;
+        _track.lineWidth=2.2;
         _track.lineCap=kCALineCapRound;
         [self.layer addSublayer:_track];
 
         _progress=[CAShapeLayer layer];
         _progress.fillColor=[UIColor clearColor].CGColor;
         _progress.strokeColor=[UIColor whiteColor].CGColor;
-        _progress.lineWidth=3.3;
+        _progress.lineWidth=2.2;
         _progress.lineCap=kCALineCapRound;
         _progress.shadowOffset=CGSizeZero;
         [self.layer addSublayer:_progress];
@@ -74,16 +97,22 @@ static BOOL KFNSBEnabled(void) {
     CGFloat d=MIN(w,h);
     CGPoint c=CGPointMake(w*.5,h*.5);
     self.layer.cornerRadius=d*.5;
-    CGFloat radius=d*.5-3;
+    CGFloat lineWidth=MAX(1.7,MIN(2.7,d*.09));
+    CGFloat radius=(d-lineWidth)*.5;
     UIBezierPath *p=[UIBezierPath bezierPathWithArcCenter:c radius:radius
                     startAngle:-M_PI_2 endAngle:3*M_PI_2 clockwise:YES];
     self.track.frame=self.bounds;
+    self.track.lineWidth=lineWidth;
     self.track.path=p.CGPath;
     self.progress.frame=self.bounds;
+    self.progress.lineWidth=lineWidth;
     self.progress.path=p.CGPath;
     BOOL charging=!self.bolt.hidden;
-    self.bolt.frame=CGRectMake((w-11)*.5,4,11,12);
-    self.number.frame=charging ? CGRectMake(4,18,w-8,15) : CGRectMake(3,10,w-6,19);
+    CGFloat fontSize=charging ? MAX(7.0,d*.31) : MAX(7.5,d*.35);
+    self.number.font=[UIFont monospacedDigitSystemFontOfSize:fontSize weight:UIFontWeightBold];
+    self.bolt.frame=CGRectMake((w-d*.27)*.5,d*.09,d*.27,d*.30);
+    self.number.frame=charging ? CGRectMake(1,d*.46,w-2,d*.35)
+                               : CGRectMake(1,d*.29,w-2,d*.43);
 }
 - (void)showLevel:(float)level charging:(BOOL)charging {
     UIColor *color=charging ?
@@ -93,7 +122,7 @@ static BOOL KFNSBEnabled(void) {
     self.progress.strokeEnd=fraction;
     self.progress.shadowColor=color.CGColor;
     self.progress.shadowOpacity=charging ? .95 : .05;
-    self.progress.shadowRadius=charging ? 6 : 1;
+    self.progress.shadowRadius=charging ? 4 : 1;
     self.number.text=(level<0) ? @"--%" : [NSString stringWithFormat:@"%.0f%%",roundf(level*100)];
     self.number.textColor=color;
     self.bolt.tintColor=color;
@@ -125,6 +154,7 @@ static BOOL KFNSBEnabled(void) {
 - (void)start;
 - (void)reload;
 - (void)refresh;
+- (void)updateLayout;
 + (instancetype)shared;
 @end
 
@@ -165,7 +195,7 @@ static BOOL KFNSBEnabled(void) {
     // Cover only the small existing status area at the left edge.
     // In contrast to the former lock-screen-only ring, this window stays up
     // while the user moves between SpringBoard, Home Screen and apps.
-    self.ring=[[KFNGlobalRing alloc] initWithFrame:CGRectMake(8,5,38,38)];
+    self.ring=[[KFNGlobalRing alloc] initWithFrame:CGRectMake(4,9,24,24)];
     self.ring.autoresizingMask=UIViewAutoresizingFlexibleRightMargin|UIViewAutoresizingFlexibleBottomMargin;
     [self.controller.view addSubview:self.ring];
 
@@ -184,13 +214,36 @@ static BOOL KFNSBEnabled(void) {
     (void)notification;
     [self refresh];
 }
+- (void)updateLayout {
+    if (!self.window) return;
+    // A notch-safe default on iPhone X is 24pt at (4,9), leaving
+    // room before the native Wi-Fi/signal icons. Reposition on rotation.
+    CGRect bounds=[UIScreen mainScreen].bounds;
+    if (!CGRectEqualToRect(self.window.frame,bounds)) self.window.frame=bounds;
+    CGFloat size=KFNSBValue(CFSTR("statusBatterySize"),24,18,34);
+    CGFloat offsetX=KFNSBValue(CFSTR("statusBatteryOffsetX"),4,0,35);
+    CGFloat offsetY=KFNSBValue(CFSTR("statusBatteryOffsetY"),0,-14,14);
+    CGFloat safeTop=MAX(self.window.safeAreaInsets.top,
+                        self.controller.view.safeAreaInsets.top);
+    if (safeTop<1 && CGRectGetHeight(bounds)>CGRectGetWidth(bounds)*1.9)
+        safeTop=44;
+    CGFloat baseY=(safeTop>30) ? MAX(2,safeTop-size-11) : 4;
+    CGFloat w=CGRectGetWidth(bounds);
+    CGFloat h=CGRectGetHeight(bounds);
+    CGFloat x=KFNSBRightSide() ? w-size-offsetX : offsetX;
+    x=MIN(MAX(x,1),MAX(1,w-size-1));
+    CGFloat y=MIN(MAX(baseY+offsetY,1),MAX(1,h-size-1));
+    CGRect proposed=CGRectMake(x,y,size,size);
+    if (!CGRectEqualToRect(self.ring.frame,proposed)) self.ring.frame=proposed;
+}
 - (void)reload {
     BOOL enabled=KFNSBEnabled();
     self.window.hidden=!enabled;
-    if (enabled) [self refresh];
+    if (enabled) { [self updateLayout]; [self refresh]; }
 }
 - (void)refresh {
     if (!self.window || self.window.hidden) return;
+    [self updateLayout];
     UIDevice *dev=[UIDevice currentDevice];
     BOOL charging=(dev.batteryState==UIDeviceBatteryStateCharging ||
                    dev.batteryState==UIDeviceBatteryStateFull);

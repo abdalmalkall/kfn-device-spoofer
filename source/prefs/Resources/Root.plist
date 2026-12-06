@@ -2,304 +2,235 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>items</key>
-	<array>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>Visual-only customization in Settings. Apps and system information stay unchanged.</string>
-			<key>label</key>
-			<string>KFN Device Spoofer</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>Arabic interface</string>
-			<key>key</key>
-			<string>lockArabicUI</string>
-			<key>defaults</key>
-			<string>com.roboa.ios26spoofer</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.roboa.ios26spoofer/preferences.changed</string>
-		</dict>
-		<dict>
-			<key>PostNotification</key>
-			<string>com.roboa.ios26spoofer/preferences.changed</string>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.roboa.ios26spoofer</string>
-			<key>key</key>
-			<string>enabled</string>
-			<key>label</key>
-			<string>Enable display changes</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>Tap an item to enter any label from this iPhone. Defaults: 26.0 and iPhone 18 Pro Max.</string>
-			<key>label</key>
-			<string>Edit displayed values</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>editVersion</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Edit iOS Version</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>editModel</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Edit Device Model</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>resetValues</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Restore default values</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>footerText</key>
-			<string>Apply / Respring refreshes Settings. Your actual iOS version and hardware model never change.</string>
-			<key>label</key>
-			<string>Apply</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>respringNow</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Apply / Respring</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>KFN Blue Lock Screen</string>
-			<key>footerText</key>
-			<string>Reference-inspired blue clock. Visual overlay only; does not replace Face ID, passcode, lock gestures or the original camera/flashlight actions. Notifications behind the overlay may be covered.</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>Enable blue Lock Screen</string>
-			<key>key</key>
-			<string>lockThemeEnabled</string>
-			<key>defaults</key>
-			<string>com.roboa.ios26spoofer</string>
-			<key>default</key>
-			<false/>
-			<key>PostNotification</key>
-			<string>com.roboa.ios26spoofer/preferences.changed</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>24-hour clock</string>
-			<key>key</key>
-			<string>lock24Hour</string>
-			<key>defaults</key>
-			<string>com.roboa.ios26spoofer</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.roboa.ios26spoofer/preferences.changed</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>Show battery</string>
-			<key>key</key>
-			<string>lockBattery</string>
-			<key>defaults</key>
-			<string>com.roboa.ios26spoofer</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.roboa.ios26spoofer/preferences.changed</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>Show three tasks</string>
-			<key>key</key>
-			<string>lockTasks</string>
-			<key>defaults</key>
-			<string>com.roboa.ios26spoofer</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.roboa.ios26spoofer/preferences.changed</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>Lock Screen details</string>
-			<key>footerText</key>
-			<string>Edit the three task lines or the battery label here. Use Apply / Respring above to refresh SpringBoard if necessary.</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Edit first task</string>
-			<key>action</key>
-			<string>editLockTask1</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Edit second task</string>
-			<key>action</key>
-			<string>editLockTask2</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Edit third task</string>
-			<key>action</key>
-			<string>editLockTask3</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Edit battery caption</string>
-			<key>action</key>
-			<string>editLockBatteryLabel</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>Reference photo layout</string>
-			<key>footerText</key>
-			<string>Tall cyan outlined digits and full-screen blue lighting. Adjust the values on your iPhone to match the reference after testing. Typical iPhone X values: top 135, height 318, bottom offset 205.</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Clock top (points)</string>
-			<key>action</key>
-			<string>editLockClockTop</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Clock height (points)</string>
-			<key>action</key>
-			<string>editLockClockHeight</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Bottom info position</string>
-			<key>action</key>
-			<string>editLockPanelOffset</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>Lock Screen background</string>
-			<key>footerText</key>
-			<string>Choose a photo or a custom solid color; use Blue Gradient to restore the reference background. Passcode, Face ID and native gestures are unchanged.</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Choose photo from library</string>
-			<key>action</key>
-			<string>chooseLockPhoto</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Choose solid color</string>
-			<key>action</key>
-			<string>chooseLockColor</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>Use original blue gradient</string>
-			<key>action</key>
-			<string>useBlueGradient</string>
-		</dict>
-	
-		<dict>
-			<key>cell</key><string>PSGroupCell</string>
-			<key>label</key><string>الساعة الطويلة</string>
-			<key>footerText</key><string>ساعة رمادية طويلة مع خلفية داكنة مثل الصورة. لا تتغير طريقة فتح الهاتف.</string>
-		</dict>
-		<dict>
-			<key>cell</key><string>PSSwitchCell</string>
-			<key>label</key><string>تفعيل الساعة الطويلة</string>
-			<key>key</key><string>lockTallClock</string>
-			<key>defaults</key><string>com.roboa.ios26spoofer</string>
-			<key>default</key><true/>
-			<key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
-		</dict>
-
-		<dict>
-			<key>cell</key><string>PSGroupCell</string>
-			<key>label</key><string>مؤشر البطارية الدائري</string>
-			<key>footerText</key><string>يعرض نسبة الشحن داخل دائرة بيضاء. تتحول إلى الأخضر وتظهر الصاعقة عند توصيل الشاحن. يظهر على شاشة القفل المخصصة فقط.</string>
-		</dict>
-		<dict>
-			<key>cell</key><string>PSSwitchCell</string>
-			<key>label</key><string>إظهار دائرة البطارية</string>
-			<key>key</key><string>lockCircularBattery</string>
-			<key>defaults</key><string>com.roboa.ios26spoofer</string>
-			<key>default</key><true/>
-			<key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
-		</dict>
-
-		<dict>
-			<key>cell</key><string>PSGroupCell</string>
-			<key>label</key><string>البطارية الدائرية في كل الهاتف</string>
-			<key>footerText</key><string>مؤشر أبيض مع النسبة في الحالة العادية، وأخضر مع الصاعقة أثناء الشحن. يظهر على شاشة القفل والرئيسية وداخل التطبيقات، ويمكن إيقافه هنا.</string>
-		</dict>
-		<dict>
-			<key>cell</key><string>PSSwitchCell</string>
-			<key>label</key><string>إظهار المؤشر في جميع الشاشات</string>
-			<key>key</key><string>statusBatteryEnabled</string>
-			<key>defaults</key><string>com.roboa.ios26spoofer</string>
-			<key>default</key><true/>
-			<key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
-		</dict>
-	</array>
-	<key>title</key>
-	<string>KFN Device Spoofer</string>
+<key>items</key>
+<array>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>General</string><key>footerText</key><string>Choose the settings language and apply changes.</string></dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSSwitchCell</string>
+    			<key>label</key>
+    			<string>Arabic interface</string>
+    			<key>key</key>
+    			<string>lockArabicUI</string>
+    			<key>defaults</key>
+    			<string>com.roboa.ios26spoofer</string>
+    			<key>default</key>
+    			<true/>
+    			<key>PostNotification</key>
+    			<string>com.roboa.ios26spoofer/preferences.changed</string>
+    		</dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Circular Battery</string><key>footerText</key><string>Enable the global battery circle on the Lock Screen, Home Screen and in apps. White when unplugged, green with a bolt when charging. The default 24pt size avoids covering Wi-Fi on iPhone X.</string></dict>
+    <dict>
+    			<key>cell</key><string>PSSwitchCell</string>
+    			<key>label</key><string>إظهار المؤشر في جميع الشاشات</string>
+    			<key>key</key><string>statusBatteryEnabled</string>
+    			<key>defaults</key><string>com.roboa.ios26spoofer</string>
+    			<key>default</key><true/>
+    			<key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
+    		</dict>
+    <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>Place circle on the right</string><key>key</key><string>statusBatteryRightSide</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><false/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Battery position</string><key>footerText</key><string>Change values in Settings. Size 18–34 pt, X offset 0–35, Y offset -14–14. The right-side option can overlap time on some layouts.</string></dict>
+    <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Battery circle size</string><key>action</key><string>editStatusBatterySize</string></dict>
+    <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Battery horizontal offset</string><key>action</key><string>editStatusBatteryOffsetX</string></dict>
+    <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Battery vertical offset</string><key>action</key><string>editStatusBatteryOffsetY</string></dict>
+    <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Reset battery position</string><key>action</key><string>resetStatusBattery</string></dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Lock Screen</string><key>footerText</key><string>Customize the clock and wallpaper. Authentication and screen unlocking remain handled by iOS.</string></dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSSwitchCell</string>
+    			<key>label</key>
+    			<string>Enable blue Lock Screen</string>
+    			<key>key</key>
+    			<string>lockThemeEnabled</string>
+    			<key>defaults</key>
+    			<string>com.roboa.ios26spoofer</string>
+    			<key>default</key>
+    			<false/>
+    			<key>PostNotification</key>
+    			<string>com.roboa.ios26spoofer/preferences.changed</string>
+    		</dict>
+    <dict>
+    			<key>cell</key><string>PSSwitchCell</string>
+    			<key>label</key><string>تفعيل الساعة الطويلة</string>
+    			<key>key</key><string>lockTallClock</string>
+    			<key>defaults</key><string>com.roboa.ios26spoofer</string>
+    			<key>default</key><true/>
+    			<key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSSwitchCell</string>
+    			<key>label</key>
+    			<string>24-hour clock</string>
+    			<key>key</key>
+    			<string>lock24Hour</string>
+    			<key>defaults</key>
+    			<string>com.roboa.ios26spoofer</string>
+    			<key>default</key>
+    			<true/>
+    			<key>PostNotification</key>
+    			<string>com.roboa.ios26spoofer/preferences.changed</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSSwitchCell</string>
+    			<key>label</key>
+    			<string>Show battery</string>
+    			<key>key</key>
+    			<string>lockBattery</string>
+    			<key>defaults</key>
+    			<string>com.roboa.ios26spoofer</string>
+    			<key>default</key>
+    			<true/>
+    			<key>PostNotification</key>
+    			<string>com.roboa.ios26spoofer/preferences.changed</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSSwitchCell</string>
+    			<key>label</key>
+    			<string>Show three tasks</string>
+    			<key>key</key>
+    			<string>lockTasks</string>
+    			<key>defaults</key>
+    			<string>com.roboa.ios26spoofer</string>
+    			<key>default</key>
+    			<true/>
+    			<key>PostNotification</key>
+    			<string>com.roboa.ios26spoofer/preferences.changed</string>
+    		</dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Lock Screen appearance</string><key>footerText</key><string>Choose a photo or a custom solid color; use Blue Gradient to restore the reference background. Passcode, Face ID and native gestures are unchanged.</string></dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Choose photo from library</string>
+    			<key>action</key>
+    			<string>chooseLockPhoto</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Choose solid color</string>
+    			<key>action</key>
+    			<string>chooseLockColor</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Use original blue gradient</string>
+    			<key>action</key>
+    			<string>useBlueGradient</string>
+    		</dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Lock Screen clock</string><key>footerText</key><string>Tall cyan outlined digits and full-screen blue lighting. Adjust the values on your iPhone to match the reference after testing. Typical iPhone X values: top 135, height 318, bottom offset 205.</string></dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Clock top (points)</string>
+    			<key>action</key>
+    			<string>editLockClockTop</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Clock height (points)</string>
+    			<key>action</key>
+    			<string>editLockClockHeight</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Bottom info position</string>
+    			<key>action</key>
+    			<string>editLockPanelOffset</string>
+    		</dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Lock Screen tasks</string><key>footerText</key><string>Edit the three task lines or the battery label here. Use Apply / Respring above to refresh SpringBoard if necessary.</string></dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Edit first task</string>
+    			<key>action</key>
+    			<string>editLockTask1</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Edit second task</string>
+    			<key>action</key>
+    			<string>editLockTask2</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Edit third task</string>
+    			<key>action</key>
+    			<string>editLockTask3</string>
+    		</dict>
+    <dict>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Edit battery caption</string>
+    			<key>action</key>
+    			<string>editLockBatteryLabel</string>
+    		</dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Device labels</string><key>footerText</key><string>Only cosmetic device/version text in Settings. Real iOS and hardware are unchanged.</string></dict>
+    <dict>
+    			<key>PostNotification</key>
+    			<string>com.roboa.ios26spoofer/preferences.changed</string>
+    			<key>cell</key>
+    			<string>PSSwitchCell</string>
+    			<key>default</key>
+    			<true/>
+    			<key>defaults</key>
+    			<string>com.roboa.ios26spoofer</string>
+    			<key>key</key>
+    			<string>enabled</string>
+    			<key>label</key>
+    			<string>Enable display changes</string>
+    		</dict>
+    <dict>
+    			<key>action</key>
+    			<string>editVersion</string>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Edit iOS Version</string>
+    		</dict>
+    <dict>
+    			<key>action</key>
+    			<string>editModel</string>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Edit Device Model</string>
+    		</dict>
+    <dict>
+    			<key>action</key>
+    			<string>resetValues</string>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Restore default values</string>
+    		</dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Advanced</string><key>footerText</key><string>Restart the interface to apply some options. The package remains in the same rootless repository.</string></dict>
+    <dict>
+    			<key>action</key>
+    			<string>respringNow</string>
+    			<key>cell</key>
+    			<string>PSButtonCell</string>
+    			<key>label</key>
+    			<string>Apply / Respring</string>
+    		</dict>
+</array>
+<key>title</key><string>KFN Device Spoofer</string>
 </dict>
 </plist>
