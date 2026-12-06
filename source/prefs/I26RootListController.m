@@ -51,6 +51,7 @@ static BOOL KFNArabicUI(void) {
 static NSString *KFNArabicFooter(NSString *value) {
     if (!KFNArabicUI() || !value) return value;
     NSDictionary *t=@{
+      @"Choose the settings language and apply changes.":@"اختر لغة الإعدادات ثم طبّق التغييرات.",
       @"Enable the global battery circle on the Lock Screen, Home Screen and in apps. White when unplugged, green with a bolt when charging. The default 24pt size avoids covering Wi-Fi on iPhone X.":@"دائرة البطارية تظهر في شاشة القفل والرئيسية والتطبيقات. بيضاء بدون شاحن وخضراء مع الصاعقة عند الشحن. الحجم الافتراضي 24 لتجنب التداخل مع الواي فاي.",
       @"Only cosmetic device/version text in Settings. Real iOS and hardware are unchanged.":@"تغيير شكلي للاسم والإصدار في الإعدادات فقط. نظام iOS والجهاز الحقيقي لا يتغيران.",
       @"Customize the clock and wallpaper. Authentication and screen unlocking remain handled by iOS.":@"خصص الساعة والخلفية دون تغيير رمز القفل أو طريقة فتح الهاتف.",
@@ -72,6 +73,9 @@ static NSString *KFNArabicLabel(NSString *name) {
       @"General":@"عام",
       @"Settings language":@"لغة الإعدادات",
       @"Circular Battery":@"البطارية الدائرية",
+      @"Battery position":@"حجم وموضع المؤشر",
+      @"Lock Screen appearance":@"مظهر شاشة القفل",
+      @"Lock Screen clock":@"الساعة ومكانها",
       @"Show circle everywhere":@"إظهار الدائرة في جميع الشاشات",
       @"Place circle on the right":@"وضع الدائرة على اليمين",
       @"Battery circle size":@"حجم دائرة البطارية",
