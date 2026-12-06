@@ -12,6 +12,7 @@ static CFStringRef const KFNDomain = CFSTR("com.roboa.ios26spoofer");
 static CFStringRef const KFNChanged = CFSTR("com.roboa.ios26spoofer/preferences.changed");
 static const void *KFNOverlayKey = &KFNOverlayKey;
 static const void *KFNOriginalTimeAlphaKey = &KFNOriginalTimeAlphaKey;
+static const void *KFNOriginalTimeHiddenKey = &KFNOriginalTimeHiddenKey;
 static __weak UIViewController *KFNCoverSheet;
 static BOOL KFNTransitioningOut=NO;
 
@@ -638,17 +639,28 @@ static UIColor *KFNHexBackground(NSString *hex) {
  */
 static void KFNSetTimeVisibility(UIView *v,BOOL hide) {
     if (!v) return;
-    NSNumber *original=objc_getAssociatedObject(v,KFNOriginalTimeAlphaKey);
+    NSNumber *originalAlpha=objc_getAssociatedObject(v,KFNOriginalTimeAlphaKey);
+    NSNumber *originalHidden=objc_getAssociatedObject(v,KFNOriginalTimeHiddenKey);
     if (hide) {
-        if (!original) {
+        if (!originalAlpha)
             objc_setAssociatedObject(v,KFNOriginalTimeAlphaKey,@(v.alpha),
-                                    OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        v.alpha=0;
-    } else if (original) {
-        v.alpha=original.floatValue;
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (!originalHidden)
+            objc_setAssociatedObject(v,KFNOriginalTimeHiddenKey,@(v.hidden),
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // iOS 16's prominent clock may be displayed through a vibrancy
+        // replica. Hide its owning time view, not only a UILabel.
+        if (!v.hidden) v.hidden=YES;
+        if (v.alpha>0.01) v.alpha=0;
+    } else if (originalAlpha || originalHidden) {
+        if (originalAlpha && fabs(v.alpha-originalAlpha.doubleValue)>.01)
+            v.alpha=originalAlpha.doubleValue;
+        if (originalHidden && v.hidden!=originalHidden.boolValue)
+            v.hidden=originalHidden.boolValue;
         objc_setAssociatedObject(v,KFNOriginalTimeAlphaKey,nil,
-                                OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(v,KFNOriginalTimeHiddenKey,nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 static BOOL KFNIsTimeString(NSString *text) {
@@ -685,14 +697,41 @@ static void KFNSetSystemTimeInDateView(UIView *dateView,BOOL hide) {
 }
 static void KFNSetSystemTimeInTree(UIView *node,BOOL hide,NSUInteger depth) {
     if (!node || depth>20) return;
+    if ([node isKindOfClass:[KFNReferenceLockView class]]) return;
+    // On iOS 16 the stock clock is owned by CSProminentTimeView.
+    // SBFLockScreenDateView is a separate older/backward-compatible path.
+    Class timeClass=NSClassFromString(@"CSProminentTimeView");
+    if (timeClass && [node isKindOfClass:timeClass]) {
+        KFNSetTimeVisibility(node,hide);
+        return;
+    }
     Class dateClass=NSClassFromString(@"SBFLockScreenDateView");
     if (dateClass && [node isKindOfClass:dateClass]) {
         KFNSetSystemTimeInDateView(node,hide);
         return;
     }
-    if ([node isKindOfClass:[KFNReferenceLockView class]]) return;
     for (UIView *child in node.subviews)
         KFNSetSystemTimeInTree(child,hide,depth+1);
+}
+
+static BOOL KFNCustomClockIsVisible(void) {
+    if (!KFNCoverSheet || !KFNCoverSheet.isViewLoaded) return NO;
+    UIView *host=KFNCoverSheet.view;
+    if (!host.window) return NO;
+    UIView *overlay=objc_getAssociatedObject(host,KFNOverlayKey);
+    return overlay && overlay.superview!=nil && !overlay.hidden;
+}
+
+static void KFNSetProminentDisplayTime(UIView *displayView,BOOL hide) {
+    if (!displayView) return;
+    SEL sel=NSSelectorFromString(@"timeView");
+    UIView *timeView=nil;
+    if ([displayView respondsToSelector:sel]) {
+        id result=((id (*)(id,SEL))objc_msgSend)(displayView,sel);
+        if ([result isKindOfClass:[UIView class]]) timeView=(UIView *)result;
+    }
+    if (timeView) KFNSetTimeVisibility(timeView,hide);
+    else KFNSetSystemTimeInTree(displayView,hide,0);
 }
 
 static void KFNRefresh(UIViewController *vc) {
@@ -701,8 +740,10 @@ static void KFNRefresh(UIViewController *vc) {
     KFNReferenceLockView *view=objc_getAssociatedObject(host,KFNOverlayKey);
     BOOL themed=KFNFlag(CFSTR("lockThemeEnabled"),NO);
     BOOL replaceClock=KFNFlag(CFSTR("lockReplaceNativeClock"),YES);
-    BOOL visible=(themed||replaceClock)&&host.window!=nil&&
-                 (KFNLocked()||KFNTransitioningOut);
+    // CoverSheet stays onscreen after Face ID authentication. The previous
+    // isUILocked gate dropped the custom clock while still visibly locked.
+    // Use the controller's actual onscreen lifecycle instead.
+    BOOL visible=(themed||replaceClock)&&host.window!=nil;
     if (!visible) {
         KFNSetSystemTimeInTree(host,NO,0);
         if (view) {
@@ -771,6 +812,28 @@ static void KFNPrefsChanged(CFNotificationCenterRef center, void *observer, CFSt
 %end
 %end
 
+%group KFNIOS16ProminentClockGroup
+%hook CSProminentTimeView
+- (void)layoutSubviews {
+    %orig;
+    KFNSetTimeVisibility((UIView *)self,KFNCustomClockIsVisible() &&
+                         KFNFlag(CFSTR("lockReplaceNativeClock"),YES));
+}
+- (void)didMoveToWindow {
+    %orig;
+    KFNSetTimeVisibility((UIView *)self,KFNCustomClockIsVisible() &&
+                         KFNFlag(CFSTR("lockReplaceNativeClock"),YES));
+}
+%end
+%hook CSProminentDisplayView
+- (void)layoutSubviews {
+    %orig;
+    KFNSetProminentDisplayTime((UIView *)self,KFNCustomClockIsVisible() &&
+                               KFNFlag(CFSTR("lockReplaceNativeClock"),YES));
+}
+%end
+%end
+
 %group KFNNativeDateClockGroup
 %hook SBFLockScreenDateView
 - (void)layoutSubviews {
@@ -792,5 +855,8 @@ static void KFNPrefsChanged(CFNotificationCenterRef center, void *observer, CFSt
         %init(KFNBlueReferenceGroup);
         if (NSClassFromString(@"SBFLockScreenDateView"))
             %init(KFNNativeDateClockGroup);
+        if (NSClassFromString(@"CSProminentTimeView") &&
+            NSClassFromString(@"CSProminentDisplayView"))
+            %init(KFNIOS16ProminentClockGroup);
     }
 }
