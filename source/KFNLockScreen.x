@@ -303,8 +303,8 @@ static UIColor *KFNHexBackground(NSString *hex) {
             [taskArray addObject:task];
         }
         self.tasks=taskArray;
-        self.leftButton=[self circleWithSymbol:@"flashlight.on.fill"];
-        self.rightButton=[self circleWithSymbol:@"camera.fill"];
+        self.leftButton=[self circleWithSymbol:@"camera.fill"];
+        self.rightButton=[self circleWithSymbol:@"flashlight.on.fill"];
         self.userInteractionEnabled=NO; // Let iOS handle swipe, Face ID, passcode and shortcuts.
         // Insert the photo BETWEEN blue gradients and the cyan digits.
         // A UIImageView subview would cover all CAShapeLayer clock digits.
