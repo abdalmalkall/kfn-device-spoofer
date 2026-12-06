@@ -128,4 +128,22 @@ static void KFNSave(CFStringRef key, NSString *value) {
         style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
+
+// Editable blue Lock Screen items (stored in the same CFPreferences domain).
+- (void)editLockTask1 {
+    [self editValueForKey:CFSTR("lockTask1") title:@"First task"
+              defaultText:@"Prepare for review"];
+}
+- (void)editLockTask2 {
+    [self editValueForKey:CFSTR("lockTask2") title:@"Second task"
+              defaultText:@"Finish my design"];
+}
+- (void)editLockTask3 {
+    [self editValueForKey:CFSTR("lockTask3") title:@"Third task"
+              defaultText:@"Prepare concept"];
+}
+- (void)editLockBatteryLabel {
+    [self editValueForKey:CFSTR("lockBatteryLabel") title:@"Battery caption"
+              defaultText:@"iPhone battery"];
+}
 @end

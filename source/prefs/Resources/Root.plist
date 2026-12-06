@@ -74,6 +74,110 @@
 			<key>label</key>
 			<string>Apply / Respring</string>
 		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>KFN Blue Lock Screen</string>
+			<key>footerText</key>
+			<string>Reference-inspired blue clock. Visual overlay only; does not replace Face ID, passcode, lock gestures or the original camera/flashlight actions. Notifications behind the overlay may be covered.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>Enable blue Lock Screen</string>
+			<key>key</key>
+			<string>lockThemeEnabled</string>
+			<key>defaults</key>
+			<string>com.roboa.ios26spoofer</string>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.roboa.ios26spoofer/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>24-hour clock</string>
+			<key>key</key>
+			<string>lock24Hour</string>
+			<key>defaults</key>
+			<string>com.roboa.ios26spoofer</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.roboa.ios26spoofer/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>Show battery</string>
+			<key>key</key>
+			<string>lockBattery</string>
+			<key>defaults</key>
+			<string>com.roboa.ios26spoofer</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.roboa.ios26spoofer/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>Show three tasks</string>
+			<key>key</key>
+			<string>lockTasks</string>
+			<key>defaults</key>
+			<string>com.roboa.ios26spoofer</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.roboa.ios26spoofer/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Lock Screen details</string>
+			<key>footerText</key>
+			<string>Edit the three task lines or the battery label here. Use Apply / Respring above to refresh SpringBoard if necessary.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Edit first task</string>
+			<key>action</key>
+			<string>editLockTask1</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Edit second task</string>
+			<key>action</key>
+			<string>editLockTask2</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Edit third task</string>
+			<key>action</key>
+			<string>editLockTask3</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Edit battery caption</string>
+			<key>action</key>
+			<string>editLockBatteryLabel</string>
+		</dict>
 	</array>
 	<key>title</key>
 	<string>KFN Device Spoofer</string>

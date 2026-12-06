@@ -2,16 +2,16 @@ Origin: KFN Device Spoofer
 Label: KFN Device Spoofer
 Suite: stable
 Codename: ios
-Version: 1.3.1
+Version: 1.4.0
 Architectures: iphoneos-arm64
 Components: main
-Description: Rootless iOS tweak repository (Settings-only visual spoofing)
-Date: Sun, 06 Dec 2026 19:18:05 +0000
+Description: Rootless iOS tweak repository (device display and optional blue lock screen)
+Date: Sun, 06 Dec 2026 19:27:10 +0000
 MD5Sum:
- 7a2f7129866130bded9a395e3064fdcd              658 Packages
- 346027d31b9e4563ca9ac171148565ea              431 Packages.gz
- a63e5f35503b212c04a2e1227c18a406              505 Packages.bz2
+ b9d17c871433510d802e5a1171f8dc02              689 Packages
+ 2fb1fd9f49257ee4db354b653c7e5cf3              450 Packages.gz
+ 7401471330a0f9b842d62f55c178b703              512 Packages.bz2
 SHA256:
- 70bcc8805e5d2883d729f04a3c6a566112636a0c4fd1930cda2ffd9789030994              658 Packages
- 751f9a55cae22b420c841ef975896bffaa16d27941ceb65f05b2ed8ca79945ba              431 Packages.gz
- d26925213fa8f1db39400123e7cfeba98dd02b32b8972397b87eed02661ced66              505 Packages.bz2
+ 7851e312b8aa95e9cad10e4fb8d24dd12f346cbea00e6decaa3512dec7ac914c              689 Packages
+ af1e68922c98fefe761291e03832ee0a537604a1e402814ee81b94fa325e6802              450 Packages.gz
+ 8d86c0c62a9367a7148e80825f55c5f660a39dfdc59b6b3f6b010a159dfd5e1e              512 Packages.bz2

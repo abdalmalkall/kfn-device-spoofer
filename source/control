@@ -1,8 +1,8 @@
 Package: com.roboa.ios26spoofer
 Name: KFN Device Spoofer
-Version: 1.3.1
+Version: 1.4.0
 Architecture: iphoneos-arm64
-Description: Customizable runtime iPadOS 26.0 version spoofer.
+Description: Visual iOS model/version labels and optional blue custom Lock Screen for iOS 16.
 Maintainer: RoboA
 Author: RoboA
 Section: Tweaks

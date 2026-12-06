@@ -1,6 +1,6 @@
 # KFN Device Spoofer
 
-Custom display-only Settings tweak for rootless iOS jailbreaks, with an editor for the displayed version and device model.
+Settings display customization and optional KFN Blue Lock Screen for rootless iOS 16 jailbreaks. Dynamic oversized clock, phone battery and editable tasks.
 
 **APT Repository URL:** https://abdalmalkall.github.io/kfn-device-spoofer/
 
@@ -8,7 +8,7 @@ Custom display-only Settings tweak for rootless iOS jailbreaks, with an editor f
 - [Add to Sileo](sileo://source/https://abdalmalkall.github.io/kfn-device-spoofer/)
 - [Add to Zebra](zbra://sources/add/https://abdalmalkall.github.io/kfn-device-spoofer/)
 
-Current package version: 1.3.1
+Current package version: 1.4.0
 
 ## Structure
 
@@ -21,4 +21,4 @@ Adapted from [RoboA-PLAYZ/iOS26Spoofer](https://github.com/RoboA-PLAYZ/iOS26Spoo
 
 ## Limitations
 
-Changes are presentation-only in Settings, not real iOS or hardware changes. This APT repository is unsigned; do not use it as a high-trust distribution channel without additional signing and review.
+Version and model changes are presentation-only in Settings. The optional Lock Screen overlays visuals in SpringBoard and may obscure notifications; it does not alter security or authentication. This APT repository is unsigned; do not use it as a high-trust distribution channel without additional signing and review.

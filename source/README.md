@@ -59,3 +59,18 @@ function. The App Store also uses each app's `MinimumOSVersion` metadata when it
 decides compatibility, so changing runtime version answers is not a guaranteed
 installation bypass. Removing the tweak and respringing restores the real
 reported version.
+
+## Optional KFN Blue Lock Screen (1.4.0)
+
+Visual Lock Screen inspired by a reference photo: oversized cyan clock/date,
+blue gradient, live phone battery, and three editable tasks. Enabled from
+Settings > KFN Device Spoofer > Enable blue Lock Screen.
+
+This uses an independent SpringBoard-only Logos hook within the **same**
+`com.roboa.ios26spoofer` DEB. The existing Preferences-only version/model
+spoof remains separate and unchanged. No passcode/Face ID bypass. Original
+iOS touch interactions remain handled by iOS. Some notifications may be
+visually covered when this optional style is enabled.
+
+Built for an iPhone X / iOS 16 testing target. Other devices and iOS versions
+are not guaranteed. Always keep a way to disable the tweak via Safe Mode/SSH.
