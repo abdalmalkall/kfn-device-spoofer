@@ -1,0 +1,68 @@
+name: Build and publish KFN Device Spoofer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "source/**"
+      - "scripts/update_apt.py"
+      - ".github/workflows/kfn-build-publish.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Install Theos and SDKs
+        uses: waruhachi/theos-action@v2.4.6
+        with:
+          libgcuniversal: "false"
+          altlist: "false"
+
+      - name: Compile rootless tweak
+        working-directory: source
+        run: make clean package FINALPACKAGE=1 DEBUG=0
+
+      - name: Check package and copy it to repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v dpkg-deb >/dev/null || ! command -v dpkg-scanpackages >/dev/null; then
+            brew install dpkg
+          fi
+          expected=$(sed -n 's/^Version: //p' source/control | head -1)
+          package="source/packages/com.roboa.ios26spoofer_${expected}_iphoneos-arm64.deb"
+          test -s "$package"
+          test "$(dpkg-deb -f "$package" Version)" = "$expected"
+          test "$(dpkg-deb -f "$package" Architecture)" = "iphoneos-arm64"
+          mkdir -p docs/debs
+          cp "$package" docs/debs/
+
+      - name: Regenerate valid APT indexes
+        run: python3 scripts/update_apt.py
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KFN-Device-Spoofer-rootless
+          path: source/packages/*.deb
+
+      - name: Publish only if build and indexes succeeded
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release docs/debs
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish compiled KFN package to Sileo and Zebra"
+            git push origin HEAD:main
+          fi
