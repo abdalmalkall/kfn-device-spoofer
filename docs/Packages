@@ -1,6 +1,22 @@
 Package: com.roboa.ios26spoofer
+Version: 1.4.0
+Architecture: iphoneos-arm64
+Maintainer: RoboA
+Installed-Size: 248
+Depends: mobilesubstrate, preferenceloader
+Filename: debs/com.roboa.ios26spoofer_1.4.0_iphoneos-arm64.deb
+Size: 33474
+MD5sum: d7c84316a002184f873f29d78a3db2ce
+SHA1: 874b6823b896a838e590461dff82295d24e7c173
+SHA256: d5e3a5eb520cf1e27a6aac2580d6e4e50d92940c3813b8309ffb70d1de36980f
+Section: Tweaks
+Description: Visual iOS model/version labels and optional blue custom Lock Screen for iOS 16.
+Author: RoboA
+Name: KFN Device Spoofer
 Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
 Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/depiction.html
+
+Package: com.roboa.ios26spoofer
 Version: 1.4.3
 Architecture: iphoneos-arm64
 Maintainer: RoboA
@@ -15,4 +31,24 @@ Section: Tweaks
 Description: Settings-only device labels and optional reference-style cyan Lock Screen for iOS 16.
 Author: RoboA
 Name: KFN Device Spoofer
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/depiction.html
+
+Package: com.roboa.ios26spoofer
+Version: 1.5.0~beta1
+Architecture: iphoneos-arm64
+Maintainer: RoboA
+Installed-Size: 236
+Depends: mobilesubstrate, preferenceloader
+Filename: debs/com.roboa.ios26spoofer_1.5.0~beta1_iphoneos-arm64.deb
+Size: 43594
+MD5sum: 4456fdf6323766a24726d537c8a8c10b
+SHA1: ec289fa27c005b8a46d222a98541c8b0a7b8fa46
+SHA256: 3b0643236aa4a72db6e14bc0ca33d0b9b6cf9dac0b7ae7153d9569b4de9d93f7
+Section: Tweaks
+Description: Settings-only device labels and optional reference-style cyan Lock Screen for iOS 16.
+Author: RoboA
+Name: KFN Device Spoofer
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/depiction.html
 
