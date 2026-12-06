@@ -171,6 +171,8 @@ static UIColor *KFNHexBackground(NSString *hex) {
 @property(nonatomic,strong) CAGradientLayer *blueRim;
 @property(nonatomic,strong) CAShapeLayer *faintLines;
 @property(nonatomic,strong) CAShapeLayer *digits;
+@property(nonatomic,strong) UILabel *tallClock;
+@property(nonatomic,strong) UIImageView *topLockIcon;
 @property(nonatomic,strong) UILabel *date;
 @property(nonatomic,strong) UILabel *battery;
 @property(nonatomic,strong) UILabel *batteryCaption;
@@ -266,6 +268,22 @@ static UIColor *KFNHexBackground(NSString *hex) {
         self.digits.shadowRadius=14;
         self.digits.shadowOffset=CGSizeZero;
         [self.layer addSublayer:self.digits];
+        // Original reference-inspired large clock; view does not intercept touches.
+        self.tallClock=[self makeLabel:280 color:KFNColor(.51,.51,.53,.94)];
+        self.tallClock.font=[UIFont fontWithName:@"HelveticaNeue-CondensedBold" size:280]
+                            ?: [UIFont systemFontOfSize:280 weight:UIFontWeightHeavy];
+        self.tallClock.textAlignment=NSTextAlignmentCenter;
+        self.tallClock.adjustsFontSizeToFitWidth=NO;
+        self.tallClock.lineBreakMode=NSLineBreakByClipping;
+        self.tallClock.layer.shadowColor=[UIColor whiteColor].CGColor;
+        self.tallClock.layer.shadowOpacity=.10;
+        self.tallClock.layer.shadowRadius=3;
+        UIImage *symbol=[UIImage systemImageNamed:@"lock.fill"];
+        self.topLockIcon=[[UIImageView alloc] initWithImage:
+            [symbol imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
+        self.topLockIcon.tintColor=[UIColor whiteColor];
+        self.topLockIcon.contentMode=UIViewContentModeScaleAspectFit;
+        [self addSubview:self.topLockIcon];
         self.date=[self makeLabel:15 color:KFNColor(.58,.87,1,.88)];
         self.date.textAlignment=NSTextAlignmentCenter;
         self.battery=[self makeLabel:12 color:KFNColor(.53,.84,1,.95)];
@@ -285,8 +303,8 @@ static UIColor *KFNHexBackground(NSString *hex) {
             [taskArray addObject:task];
         }
         self.tasks=taskArray;
-        self.leftButton=[self circleWithSymbol:@"flashlight.on.fill"];
-        self.rightButton=[self circleWithSymbol:@"camera.fill"];
+        self.leftButton=[self circleWithSymbol:@"camera.fill"];
+        self.rightButton=[self circleWithSymbol:@"flashlight.on.fill"];
         self.userInteractionEnabled=NO; // Let iOS handle swipe, Face ID, passcode and shortcuts.
         // Insert the photo BETWEEN blue gradients and the cyan digits.
         // A UIImageView subview would cover all CAShapeLayer clock digits.
@@ -315,17 +333,45 @@ static UIColor *KFNHexBackground(NSString *hex) {
     self.wallpaper.contents=usePhoto?(__bridge id)image.CGImage:nil;
     self.backgroundColor=useSolid?KFNHexBackground(KFNValue(CFSTR("lockBackgroundHex"),@"#081B54")):[UIColor clearColor];
     BOOL showGradient=!useSolid&&!usePhoto;
+    BOOL tall=KFNFlag(CFSTR("lockTallClock"),YES);
     self.base.hidden=!showGradient;
-    self.topLight.hidden=!showGradient;
-    self.bottomLight.hidden=!showGradient;
-    self.blueRim.hidden=!showGradient;
+    self.topLight.hidden=!showGradient || tall;
+    self.bottomLight.hidden=!showGradient || tall;
+    self.blueRim.hidden=!showGradient || tall;
     self.faintLines.hidden=!showGradient;
+    if (tall && showGradient) {
+        self.base.colors=@[(__bridge id)KFNColor(.075,.075,.084,1).CGColor,
+                           (__bridge id)KFNColor(.13,.13,.14,1).CGColor,
+                           (__bridge id)KFNColor(.038,.038,.046,1).CGColor];
+        self.faintLines.strokeColor=KFNColor(.84,.84,.88,.17).CGColor;
+        self.faintLines.lineWidth=1.15;
+        self.faintLines.shadowColor=[UIColor whiteColor].CGColor;
+        self.faintLines.shadowOpacity=.16;
+        self.faintLines.shadowRadius=7;
+    } else {
+        self.base.colors=@[(__bridge id)KFNColor(.006,.018,.045,1).CGColor,
+                           (__bridge id)KFNColor(.013,.045,.20,1).CGColor,
+                           (__bridge id)KFNColor(.007,.024,.095,1).CGColor];
+        self.faintLines.strokeColor=KFNColor(.25,.59,1,.032).CGColor;
+        self.faintLines.lineWidth=.7;
+        self.faintLines.shadowOpacity=0;
+    }
 }
 - (void)reloadReference {
     CFPreferencesAppSynchronize(KFNDomain);
     [self reloadBackground];
-    BOOL showBattery=KFNFlag(CFSTR("lockBattery"),YES);
-    BOOL showTasks=KFNFlag(CFSTR("lockTasks"),YES);
+    BOOL tall=KFNFlag(CFSTR("lockTallClock"),YES);
+    BOOL showBattery=KFNFlag(CFSTR("lockBattery"),YES) && !tall;
+    BOOL showTasks=KFNFlag(CFSTR("lockTasks"),YES) && !tall;
+    self.digits.hidden=tall;
+    self.tallClock.hidden=!tall;
+    self.topLockIcon.hidden=!tall;
+    // Retain native shortcut positions and touch targets in both styles.
+    self.leftButton.hidden=NO;
+    self.rightButton.hidden=NO;
+    self.date.textColor=tall?[UIColor colorWithWhite:.97 alpha:1]:KFNColor(.58,.87,1,.88);
+    self.date.font=tall ? [UIFont systemFontOfSize:20 weight:UIFontWeightMedium] :
+                       [UIFont fontWithName:@"HelveticaNeue-Light" size:15];
     self.battery.hidden=!showBattery;
     self.batteryCaption.hidden=!showBattery;
     self.batteryBar.hidden=!showBattery;
@@ -357,6 +403,9 @@ static UIColor *KFNHexBackground(NSString *hex) {
     float charge=[UIDevice currentDevice].batteryLevel;
     self.battery.text=(charge>=0)?[NSString stringWithFormat:@"◉  %.0f%%",charge*100.0f]:@"◉  --%";
     self.batteryCaption.text=KFNValue(CFSTR("lockBatteryLabel"),KFNFlag(CFSTR("lockArabicUI"),YES)?@"بطارية الآيفون":@"WH-1000XM5");
+    NSString *displayTime=self.currentTime ?: @"6:11";
+    if ([displayTime hasPrefix:@"0"]) displayTime=[displayTime substringFromIndex:1];
+    self.tallClock.text=displayTime;
     [self setNeedsLayout];
 }
 - (void)layoutSubviews {
@@ -368,16 +417,45 @@ static UIColor *KFNHexBackground(NSString *hex) {
     self.topLight.frame=self.bounds;
     self.bottomLight.frame=self.bounds;
     self.blueRim.frame=self.bounds;
+    BOOL tall=KFNFlag(CFSTR("lockTallClock"),YES);
     UIBezierPath *streaks=[UIBezierPath bezierPath];
-    for (NSInteger i=0;i<14;i++) {
-        CGFloat x=(CGFloat)i*47-120;
-        [streaks moveToPoint:CGPointMake(x,0)];
-        [streaks addLineToPoint:CGPointMake(x+w*.4,h)];
+    if (tall) {
+        for (NSInteger i=0;i<5;i++) {
+            CGFloat yy=h*(.13+i*.175);
+            [streaks moveToPoint:CGPointMake(-w*.2,yy)];
+            [streaks addCurveToPoint:CGPointMake(w*1.2,yy+h*.015)
+                     controlPoint1:CGPointMake(w*.57,yy-h*.115)
+                     controlPoint2:CGPointMake(w*.44,yy+h*.115)];
+        }
+    } else {
+        for (NSInteger i=0;i<14;i++) {
+            CGFloat x=(CGFloat)i*47-120;
+            [streaks moveToPoint:CGPointMake(x,0)];
+            [streaks addLineToPoint:CGPointMake(x+w*.4,h)];
+        }
     }
     self.faintLines.frame=self.bounds;
     self.faintLines.path=streaks.CGPath;
-    CGFloat yDate=MAX(self.safeAreaInsets.top+28,87);
-    self.date.frame=CGRectMake(20,yDate,w-40,23);
+    CGFloat yDate=tall ? MAX(self.safeAreaInsets.top+42,99) : MAX(self.safeAreaInsets.top+28,87);
+    self.date.frame=CGRectMake(20,yDate,w-40,tall?32:23);
+    if (tall) {
+        CGFloat top=MAX(yDate+54,h*.185);
+        CGFloat clockHeight=MIN(h*.515,h-top-157);
+        CGFloat fontSize=280;
+        UIFont *font=[UIFont fontWithName:@"HelveticaNeue-CondensedBold" size:fontSize]
+                      ?: [UIFont systemFontOfSize:fontSize weight:UIFontWeightHeavy];
+        self.tallClock.font=font;
+        NSString *display=self.tallClock.text ?: @"6:11";
+        CGSize measured=[display sizeWithAttributes:@{NSFontAttributeName:font}];
+        CGFloat nativeWidth=MAX(1,measured.width+16);
+        CGFloat nativeHeight=font.lineHeight+20;
+        self.tallClock.transform=CGAffineTransformIdentity;
+        self.tallClock.bounds=CGRectMake(0,0,nativeWidth,nativeHeight);
+        self.tallClock.center=CGPointMake(w*.5,top+clockHeight*.5);
+        self.tallClock.transform=CGAffineTransformMakeScale((w-64)/nativeWidth,
+                                                       clockHeight/nativeHeight);
+        self.topLockIcon.frame=CGRectMake((w-18)*.5,yDate-45,18,24);
+    }
 
     CGFloat clockTop=KFNNumeric(CFSTR("lockClockTop"),yDate+48,105,h*.30);
     CGFloat clockHeight=KFNNumeric(CFSTR("lockClockHeight"),MIN(318,h*.405),230,h*.52);
@@ -399,6 +477,7 @@ static UIColor *KFNHexBackground(NSString *hex) {
     self.digits.frame=self.bounds;
     self.digits.path=path.CGPath;
     self.digits.lineWidth=7.3*MIN(scaleX,1.2);
+    self.digits.hidden=tall;
 
     CGFloat panelTop=h-KFNNumeric(CFSTR("lockPanelOffset"),205,155,275);
     CGFloat leftX=21,leftWidth=(w-52)*.43;

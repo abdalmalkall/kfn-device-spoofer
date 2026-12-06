@@ -256,6 +256,20 @@
 			<key>action</key>
 			<string>useBlueGradient</string>
 		</dict>
+	
+		<dict>
+			<key>cell</key><string>PSGroupCell</string>
+			<key>label</key><string>الساعة الطويلة</string>
+			<key>footerText</key><string>ساعة رمادية طويلة مع خلفية داكنة مثل الصورة. لا تتغير طريقة فتح الهاتف.</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSSwitchCell</string>
+			<key>label</key><string>تفعيل الساعة الطويلة</string>
+			<key>key</key><string>lockTallClock</string>
+			<key>defaults</key><string>com.roboa.ios26spoofer</string>
+			<key>default</key><true/>
+			<key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
+		</dict>
 	</array>
 	<key>title</key>
 	<string>KFN Device Spoofer</string>
