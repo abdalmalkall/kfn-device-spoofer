@@ -475,7 +475,9 @@ static UIColor *KFNHexBackground(NSString *hex) {
     BOOL showBattery=KFNFlag(CFSTR("lockBattery"),YES) && !tall;
     BOOL showTasks=KFNFlag(CFSTR("lockTasks"),YES) && !tall;
     self.digits.hidden=tall;
-    self.circularBattery.hidden=!KFNFlag(CFSTR("lockCircularBattery"),YES);
+    // Avoid duplicate rings when the system-wide SpringBoard window is enabled.
+    self.circularBattery.hidden=(!KFNFlag(CFSTR("lockCircularBattery"),YES) ||
+                                  KFNFlag(CFSTR("statusBatteryEnabled"),YES));
     self.tallClock.hidden=!tall;
     self.topLockIcon.hidden=!tall;
     // Retain native shortcut positions and touch targets in both styles.

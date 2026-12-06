@@ -284,6 +284,20 @@
 			<key>default</key><true/>
 			<key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
 		</dict>
+
+		<dict>
+			<key>cell</key><string>PSGroupCell</string>
+			<key>label</key><string>البطارية الدائرية في كل الهاتف</string>
+			<key>footerText</key><string>مؤشر أبيض مع النسبة في الحالة العادية، وأخضر مع الصاعقة أثناء الشحن. يظهر على شاشة القفل والرئيسية وداخل التطبيقات، ويمكن إيقافه هنا.</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSSwitchCell</string>
+			<key>label</key><string>إظهار المؤشر في جميع الشاشات</string>
+			<key>key</key><string>statusBatteryEnabled</string>
+			<key>defaults</key><string>com.roboa.ios26spoofer</string>
+			<key>default</key><true/>
+			<key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
+		</dict>
 	</array>
 	<key>title</key>
 	<string>KFN Device Spoofer</string>
