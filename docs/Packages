@@ -124,3 +124,21 @@ Name: KFN Device Spoofer
 Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
 Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/depiction.html
 
+Package: com.roboa.ios26spoofer
+Version: 1.5.0~beta6
+Architecture: iphoneos-arm64
+Maintainer: RoboA
+Installed-Size: 272
+Depends: mobilesubstrate, preferenceloader
+Filename: debs/com.roboa.ios26spoofer_1.5.0~beta6_iphoneos-arm64.deb
+Size: 52236
+MD5sum: 2fdbe517ed33fd04598be2bb5a6722f0
+SHA1: 3f05de7c110ad81086dce1735f428f276797cde8
+SHA256: 8cce42606167f03125e5058d94b1d362adf5aaffa41a0b216977c6ab84aa4acc
+Section: Tweaks
+Description: KFN iOS 16 CoverSheet clock replacement, Arabic settings and global charging ring.
+Author: RoboA
+Name: KFN Device Spoofer
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/depiction.html
+
