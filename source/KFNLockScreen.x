@@ -53,26 +53,7 @@ static UIColor *KFNColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 
 // Keep authentication and native gestures fully under iOS control.
 // Some iOS 16 builds do not expose exactly the same lock-state selector.
-static BOOL KFNLocked(void) {
-    Class klass=NSClassFromString(@"SBLockScreenManager");
-    SEL shared=NSSelectorFromString(@"sharedInstance");
-    id manager=(klass && [klass respondsToSelector:shared]) ?
-        ((id (*)(id,SEL))objc_msgSend)((id)klass,shared) : nil;
-    if (!manager) return YES; // CoverSheet lifecycle remains the fallback.
-    for (NSString *name in @[@"isPasscodeLockVisible",@"isPasscodeVisible"]) {
-        SEL selector=NSSelectorFromString(name);
-        if ([manager respondsToSelector:selector] &&
-            ((BOOL (*)(id,SEL))objc_msgSend)(manager,selector)) return NO;
-    }
-    for (NSString *name in @[@"isUILocked", @"isLocked"]) {
-        SEL selector=NSSelectorFromString(name);
-        if ([manager respondsToSelector:selector]) {
-            return ((BOOL (*)(id,SEL))objc_msgSend)(manager,selector);
-        }
-    }
-    return YES; // Only when no supported lock-state getter is present.
-}
-
+// CoverSheet lifecycle determines visibility; no obsolete lock-state gate.
 static void KFNStrokeDigit(UIBezierPath *p, unichar c, CGFloat x, CGFloat y,
                            CGFloat width, CGFloat height) {
     CGFloat l=x+6, r=x+width-6, m=x+width/2, t=y+4, b=y+height-4, v=(b-t), a=width/2-6;
