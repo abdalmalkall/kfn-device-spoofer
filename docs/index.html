@@ -1,1 +1,57 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>KFN Device Spoofer Repo</title><style>body{font:16px system-ui,sans-serif;max-width:650px;margin:8vh auto;padding:24px;background:#0b1222;color:white;line-height:1.7}a.button{display:inline-block;padding:12px 20px;border-radius:12px;background:#157efb;color:white;text-decoration:none;margin:8px 8px 8px 0}code{overflow-wrap:anywhere;color:#8aceff}small{color:#b3bdd1}</style></head><body><h1>KFN Device Spoofer</h1><p>Rootless iOS tweak. Customize the displayed iOS version and model in Settings; optionally enable a large cyan clock and blue Lock Screen theme. Real iOS and hardware do not change.</p><p>Version 1.4.0 | iphoneos-arm64 | Dopamine</p><p><a class="button" href="sileo://source/https://abdalmalkall.github.io/kfn-device-spoofer/">Add to Sileo</a><a class="button" href="zbra://sources/add/https://abdalmalkall.github.io/kfn-device-spoofer/">Add to Zebra</a></p><p>Repository URL:<br><code>https://abdalmalkall.github.io/kfn-device-spoofer/</code></p><p><small>Only install jailbreak tweaks from sources you trust. Unsigned APT repository over HTTPS. Derived from <a href="https://github.com/RoboA-PLAYZ/iOS26Spoofer">iOS26Spoofer</a>.</small></p></body></html>
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>KFN Device Spoofer | المستودع الرسمي</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#f2f6ff;background:#080f21}
+*{box-sizing:border-box}body{margin:0;padding:28px 16px;min-height:100vh;background:radial-gradient(ellipse at 15% 0,#143e7b 0,transparent 42%),#080f21}
+main{max-width:720px;margin:4vh auto}.card{background:#111e35;border:1px solid #314366;border-radius:22px;padding:28px}
+h1{font-size:clamp(27px,5vw,40px);margin:0 0 12px}h2{font-size:20px;margin:28px 0 10px}p{color:#c1d0e7;line-height:1.85}
+.subtitle{color:#8ccaff}.btns{display:flex;flex-wrap:wrap;gap:11px;margin:22px 0}
+a.btn{display:inline-block;padding:12px 22px;background:#186bda;color:#fff;text-decoration:none;border-radius:11px;font-weight:700}
+a.btn.secondary{background:#253956}.small{color:#94abc6;font-size:13px}.url{overflow-wrap:anywhere;direction:ltr;text-align:left;padding:12px;background:#071127;border-radius:10px;color:#93d7ff}
+ul{line-height:2;color:#c1d0e7;padding-right:22px}a{color:#98d5ff}
+footer{margin-top:24px;font-size:13px;color:#8aa3be}
+</style>
+</head>
+<body><main><div class="card">
+<p class="subtitle">مستودع التويكات لأجهزة iOS بنظام Rootless</p>
+<h1>KFN Device Spoofer</h1>
+<p>تغيير شكلي لإصدار iOS واسم الموديل داخل الإعدادات، وتخصيص شاشة القفل بالساعة الزرقاء أو الطويلة، والتعريب، وخلفية من صورة أو لون من اختيارك.</p>
+<p><strong>أحدث إصدار متاح:</strong> <span id="latest">جارٍ قراءة فهرس الحزم…</span></p>
+<div class="btns">
+<a class="btn" href="sileo://source/https://abdalmalkall.github.io/kfn-device-spoofer/">إضافة إلى Sileo</a>
+<a class="btn" href="zbra://sources/add/https://abdalmalkall.github.io/kfn-device-spoofer/">إضافة إلى Zebra</a>
+<a class="btn secondary" href="https://github.com/abdalmalkall/kfn-device-spoofer">كود المشروع على GitHub</a>
+</div>
+<h2>رابط المصدر</h2>
+<div class="url">https://abdalmalkall.github.io/kfn-device-spoofer/</div>
+<h2>الإصدارات المحفوظة</h2>
+<p id="versions">جارٍ تحميل الأرشيف…</p>
+<h2>معلومات مهمة</h2>
+<ul><li>التغييرات شكلية فقط ولا تغيّر إصدار iOS أو مكونات الجهاز الحقيقية.</li>
+<li>نسخة الساعة الطويلة تجريبية، وقد تتعارض مع بعض عناصر شاشة القفل.</li>
+<li>لتثبيت الحزمة، تحتاج جيلبريك متوافقا ومدير حزم مثل Sileo أو Zebra.</li></ul>
+<footer>مستودع APT غير موقع رقميا. استخدم حزم الجيلبريك من مصادر تثق بها.</footer>
+</div></main>
+<script>
+(async()=>{
+try{
+ const response=await fetch("./Packages",{cache:"no-store"});
+ if(!response.ok)throw new Error("HTTP "+response.status);
+ const text=await response.text();
+ const versions=Array.from(text.matchAll(/^Version:\s*(\S+)\s*$/gm),m=>m[1]);
+ if(!versions.length)throw new Error("No versions");
+ versions.sort((a,b)=>a.localeCompare(b,"en",{numeric:true}));
+ document.getElementById("latest").textContent=versions[versions.length-1];
+ document.getElementById("versions").textContent=versions.join(" | ");
+}catch(err){
+ document.getElementById("latest").textContent="راجع ملف Packages";
+ document.getElementById("versions").textContent="تعذر قراءة قائمة الإصدارات";
+}
+})();
+</script>
+</body></html>
