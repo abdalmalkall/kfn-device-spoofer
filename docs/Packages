@@ -1,6 +1,6 @@
 Package: com.roboa.ios26spoofer
-Icon: https://abdalmalkall.github.io/KFN-Device-Spoofer/CydiaIcon.png
-Depiction: https://abdalmalkall.github.io/KFN-Device-Spoofer/depiction.html
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/depiction.html
 Version: 1.3.1
 Architecture: iphoneos-arm64
 Maintainer: RoboA

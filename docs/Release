@@ -6,12 +6,12 @@ Version: 1.3.1
 Architectures: iphoneos-arm64
 Components: main
 Description: Rootless iOS tweak repository (Settings-only visual spoofing)
-Date: Sun, 06 Dec 2026 19:07:46 +0000
+Date: Sun, 06 Dec 2026 19:18:05 +0000
 MD5Sum:
- c1f0dd13bc7b84c48bda8f31aef580d7              658 Packages
- f0a528c083a102fc12d9e2f47997f6e9              429 Packages.gz
- 5d6ddfd76e9f60bded50cb43a005b226              487 Packages.bz2
+ 7a2f7129866130bded9a395e3064fdcd              658 Packages
+ 346027d31b9e4563ca9ac171148565ea              431 Packages.gz
+ a63e5f35503b212c04a2e1227c18a406              505 Packages.bz2
 SHA256:
- 08859f2ef5f55ca910ad0721dc4bb48402f797e62ca13dc9631e089b09d77dee              658 Packages
- 7dad557cb6afda945b52b257cae5a6ccb0e31b8416f8fcdfca7ad160a90ac291              429 Packages.gz
- 02c8780a1c8f72207688fa778a373c3f78dee5f34783eff9b11f66ea43df0b39              487 Packages.bz2
+ 70bcc8805e5d2883d729f04a3c6a566112636a0c4fd1930cda2ffd9789030994              658 Packages
+ 751f9a55cae22b420c841ef975896bffaa16d27941ceb65f05b2ed8ca79945ba              431 Packages.gz
+ d26925213fa8f1db39400123e7cfeba98dd02b32b8972397b87eed02661ced66              505 Packages.bz2

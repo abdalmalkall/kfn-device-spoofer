@@ -2,11 +2,11 @@
 
 Custom display-only Settings tweak for rootless iOS jailbreaks, with an editor for the displayed version and device model.
 
-**APT Repository URL:** https://abdalmalkall.github.io/KFN-Device-Spoofer/
+**APT Repository URL:** https://abdalmalkall.github.io/kfn-device-spoofer/
 
-- [Open repo](https://abdalmalkall.github.io/KFN-Device-Spoofer/)
-- [Add to Sileo](sileo://source/https://abdalmalkall.github.io/KFN-Device-Spoofer/)
-- [Add to Zebra](zbra://sources/add/https://abdalmalkall.github.io/KFN-Device-Spoofer/)
+- [Open repo](https://abdalmalkall.github.io/kfn-device-spoofer/)
+- [Add to Sileo](sileo://source/https://abdalmalkall.github.io/kfn-device-spoofer/)
+- [Add to Zebra](zbra://sources/add/https://abdalmalkall.github.io/kfn-device-spoofer/)
 
 Current package version: 1.3.1
 
