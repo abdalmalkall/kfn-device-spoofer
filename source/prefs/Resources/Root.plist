@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Visual-only customization in Settings. Apps and system information stay unchanged.</string>
+			<key>label</key>
+			<string>KFN Device Spoofer</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.roboa.ios26spoofer/preferences.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.roboa.ios26spoofer</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>label</key>
+			<string>Enable display changes</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Tap an item to enter any label from this iPhone. Defaults: 26.0 and iPhone 18 Pro Max.</string>
+			<key>label</key>
+			<string>Edit displayed values</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>editVersion</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Edit iOS Version</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>editModel</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Edit Device Model</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>resetValues</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Restore default values</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Apply / Respring refreshes Settings. Your actual iOS version and hardware model never change.</string>
+			<key>label</key>
+			<string>Apply</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>respringNow</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Apply / Respring</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>KFN Device Spoofer</string>
+</dict>
+</plist>

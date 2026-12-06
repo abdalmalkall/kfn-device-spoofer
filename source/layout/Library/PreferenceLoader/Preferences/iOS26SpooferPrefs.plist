@@ -1,0 +1,10 @@
+{
+    entry = {
+        bundle = iOS26SpooferPrefs;
+        cell = PSLinkCell;
+        detail = I26RootListController;
+        icon = "/var/jb/Library/PreferenceLoader/Preferences/KFNIcon@2x.png";
+        isController = 1;
+        label = "KFN Device Spoofer";
+    };
+}

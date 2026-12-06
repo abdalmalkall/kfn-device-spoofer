@@ -1,0 +1,17 @@
+Origin: KFN Device Spoofer
+Label: KFN Device Spoofer
+Suite: stable
+Codename: ios
+Version: 1.3.1
+Architectures: iphoneos-arm64
+Components: main
+Description: Rootless iOS tweak repository (Settings-only visual spoofing)
+Date: Sun, 06 Dec 2026 19:07:46 +0000
+MD5Sum:
+ c1f0dd13bc7b84c48bda8f31aef580d7              658 Packages
+ f0a528c083a102fc12d9e2f47997f6e9              429 Packages.gz
+ 5d6ddfd76e9f60bded50cb43a005b226              487 Packages.bz2
+SHA256:
+ 08859f2ef5f55ca910ad0721dc4bb48402f797e62ca13dc9631e089b09d77dee              658 Packages
+ 7dad557cb6afda945b52b257cae5a6ccb0e31b8416f8fcdfca7ad160a90ac291              429 Packages.gz
+ 02c8780a1c8f72207688fa778a373c3f78dee5f34783eff9b11f66ea43df0b39              487 Packages.bz2
