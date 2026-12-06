@@ -1,24 +1,33 @@
-# KFN Device Spoofer
+# KFN Device Spoofer | كيه إف إن
 
-Settings display customization and optional KFN Blue Lock Screen for rootless iOS 16 jailbreaks. Dynamic oversized clock, phone battery and editable tasks.
+تويك لجيلبريك Dopamine على iOS 16. يجمع الميزات السابقة في حزمة **واحدة** مع الاحتفاظ بالمعرف `com.roboa.ios26spoofer`.
 
-**APT Repository URL:** https://abdalmalkall.github.io/kfn-device-spoofer/
+**رابط المستودع لـ Sileo وZebra:**
+https://abdalmalkall.github.io/kfn-device-spoofer/
 
-- [Open repo](https://abdalmalkall.github.io/kfn-device-spoofer/)
-- [Add to Sileo](sileo://source/https://abdalmalkall.github.io/kfn-device-spoofer/)
-- [Add to Zebra](zbra://sources/add/https://abdalmalkall.github.io/kfn-device-spoofer/)
+- [إضافة إلى Sileo](sileo://source/https://abdalmalkall.github.io/kfn-device-spoofer/)
+- [إضافة إلى Zebra](zbra://sources/add/https://abdalmalkall.github.io/kfn-device-spoofer/)
+- [عرض أحدث إصدار قابل للتثبيت (Packages)](https://abdalmalkall.github.io/kfn-device-spoofer/Packages)
 
-Current package version: 1.4.0
+## الإصدار الأحدث
 
-## Structure
+- **المصدر البرمجي:** `1.5.0~beta1`، مع الساعة الطويلة، والمظهر الأزرق، والخلفية بلون أو صورة، والتعريب، وتغيير اسم الموديل ورقم iOS المعروضين داخل الإعدادات.
+- **حزمة التثبيت:** الإصدار المتاح فعليا يحدده ملف `docs/Packages`. لا يعني تحديث كود المصدر أن ملف DEB الجديد جاهز تلقائيا.
+- **الإصدارات السابقة المحفوظة:** `1.4.0` و`1.4.3` في `docs/debs/`. لا تتوفر حزم مستقلة مبنية لـ`1.4.1` و`1.4.2` في هذا الأرشيف.
+- **البناء والنشر:** `.github/workflows/kfn-build-publish.yml` يبني الإصدار من `source/` ويحدث `docs/` فقط إذا اكتمل بناء Rootless بنجاح.
 
-- `source/`: tweaked Theos source and assets from the local project.
-- `docs/`: GitHub Pages static APT source (`Packages`, `Release`, `debs/`).
+## الملفات
 
-## Original project and attribution
+- `source/` — كود Theos والتعديلات والأيقونة وإعدادات التويك.
+- `docs/` — فهرس APT والحزم وواجهة GitHub Pages.
+- `scripts/update_apt.py` — إنشاء الفهارس والتحقق من حزم DEB الموجودة.
 
-Adapted from [RoboA-PLAYZ/iOS26Spoofer](https://github.com/RoboA-PLAYZ/iOS26Spoofer). Please review the upstream license/permissions before redistributing derivatives.
+## English
 
-## Limitations
+Rootless iOS 16 tweak combining presentation-only iOS/model labels in Settings, a customizable Lock Screen, Arabic UI, cyan and tall clocks, and photo/solid-color backgrounds.
 
-Version and model changes are presentation-only in Settings. The optional Lock Screen overlays visuals in SpringBoard and may obscure notifications; it does not alter security or authentication. This APT repository is unsigned; do not use it as a high-trust distribution channel without additional signing and review.
+GitHub source code and installed package versions may differ until a successful build produces the next DEB. See `docs/Packages` for the actual downloadable version.
+
+## Original work and limitations
+
+Adapted from [RoboA-PLAYZ/iOS26Spoofer](https://github.com/RoboA-PLAYZ/iOS26Spoofer); review upstream redistribution permissions. Display changes are cosmetic; the tweak does not alter actual hardware, iOS version, or authentication. The Lock Screen overlay may obscure notifications. The APT repository is currently unsigned.
