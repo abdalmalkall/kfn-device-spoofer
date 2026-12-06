@@ -11,6 +11,7 @@
 static CFStringRef const KFNDomain = CFSTR("com.roboa.ios26spoofer");
 static CFStringRef const KFNChanged = CFSTR("com.roboa.ios26spoofer/preferences.changed");
 static const void *KFNOverlayKey = &KFNOverlayKey;
+static const void *KFNOriginalTimeAlphaKey = &KFNOriginalTimeAlphaKey;
 static __weak UIViewController *KFNCoverSheet;
 static BOOL KFNTransitioningOut=NO;
 
@@ -261,6 +262,7 @@ static UIColor *KFNHexBackground(NSString *hex) {
 @property(nonatomic,strong) CAShapeLayer *faintLines;
 @property(nonatomic,strong) CAShapeLayer *digits;
 @property(nonatomic,strong) UILabel *tallClock;
+@property(nonatomic,assign) BOOL clockOnlyMode;
 @property(nonatomic,strong) UIImageView *topLockIcon;
 @property(nonatomic,strong) UILabel *date;
 @property(nonatomic,strong) KFNCircularBatteryView *circularBattery;
@@ -450,6 +452,15 @@ static UIColor *KFNHexBackground(NSString *hex) {
     self.bottomLight.hidden=!showGradient || tall;
     self.blueRim.hidden=!showGradient || tall;
     self.faintLines.hidden=!showGradient;
+    if (self.clockOnlyMode) {
+        self.base.hidden=YES;
+        self.topLight.hidden=YES;
+        self.bottomLight.hidden=YES;
+        self.blueRim.hidden=YES;
+        self.faintLines.hidden=YES;
+        self.wallpaper.hidden=YES;
+        self.backgroundColor=[UIColor clearColor];
+    }
     if (tall && showGradient) {
         self.base.colors=@[(__bridge id)KFNColor(.075,.075,.084,1).CGColor,
                            (__bridge id)KFNColor(.13,.13,.14,1).CGColor,
@@ -479,23 +490,24 @@ static UIColor *KFNHexBackground(NSString *hex) {
     // Single indicator for the entire phone: no duplicate lock-screen ring.
     self.circularBattery.hidden=YES;
     self.tallClock.hidden=!tall;
-    self.topLockIcon.hidden=!tall;
+    self.topLockIcon.hidden=!tall || self.clockOnlyMode;
+    self.date.hidden=self.clockOnlyMode;
     // Retain native shortcut positions and touch targets in both styles.
-    self.leftButton.hidden=NO;
-    self.rightButton.hidden=NO;
+    self.leftButton.hidden=self.clockOnlyMode;
+    self.rightButton.hidden=self.clockOnlyMode;
     self.date.textColor=tall?[UIColor colorWithWhite:.97 alpha:1]:KFNColor(.58,.87,1,.88);
     self.date.font=tall ? [UIFont systemFontOfSize:20 weight:UIFontWeightMedium] :
                        [UIFont fontWithName:@"HelveticaNeue-Light" size:15];
-    self.battery.hidden=!showBattery;
-    self.batteryCaption.hidden=!showBattery;
-    self.batteryBar.hidden=!showBattery;
+    self.battery.hidden=!showBattery || self.clockOnlyMode;
+    self.batteryCaption.hidden=!showBattery || self.clockOnlyMode;
+    self.batteryBar.hidden=!showBattery || self.clockOnlyMode;
     NSArray *values=@[
       KFNValue(CFSTR("lockTask1"),KFNFlag(CFSTR("lockArabicUI"),YES)?@"تحضير للمراجعة":@"Prepare for Review"),
       KFNValue(CFSTR("lockTask2"),KFNFlag(CFSTR("lockArabicUI"),YES)?@"إنهاء التصميم":@"Finish my design"),
       KFNValue(CFSTR("lockTask3"),KFNFlag(CFSTR("lockArabicUI"),YES)?@"تحضير الفكرة":@"Prepare concept.")
     ];
     [self.tasks enumerateObjectsUsingBlock:^(UILabel *label, NSUInteger i, BOOL *stop) {
-        label.hidden=!showTasks;
+        label.hidden=!showTasks || self.clockOnlyMode;
         label.text=[@"◯  " stringByAppendingString:values[i]];
     }];
     [self updateLive];
@@ -618,24 +630,104 @@ static UIColor *KFNHexBackground(NSString *hex) {
 }
 @end
 
+
+/*
+ * Hide only the native lock-screen time, never the date, widgets,
+ * passcode, Face ID, flashlight, camera or status bar clock.
+ * Keep the original alpha to restore the system on disable/unlock.
+ */
+static void KFNSetTimeVisibility(UIView *v,BOOL hide) {
+    if (!v) return;
+    NSNumber *original=objc_getAssociatedObject(v,KFNOriginalTimeAlphaKey);
+    if (hide) {
+        if (!original) {
+            objc_setAssociatedObject(v,KFNOriginalTimeAlphaKey,@(v.alpha),
+                                    OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        v.alpha=0;
+    } else if (original) {
+        v.alpha=original.floatValue;
+        objc_setAssociatedObject(v,KFNOriginalTimeAlphaKey,nil,
+                                OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+static BOOL KFNIsTimeString(NSString *text) {
+    if (!text.length || text.length>12) return NO;
+    static NSRegularExpression *exp=nil;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        exp=[NSRegularExpression regularExpressionWithPattern:
+                @"^[0-9٠-٩۰-۹]{1,2}[:：][0-9٠-٩۰-۹]{2}(\\s*[AaPp][Mm])?$"
+                options:0 error:NULL];
+    });
+    return [exp firstMatchInString:text options:0
+                            range:NSMakeRange(0,text.length)]!=nil;
+}
+static void KFNHideTimeLabels(UIView *root,BOOL hide,NSUInteger depth) {
+    if (!root || depth>8) return;
+    if ([root isKindOfClass:[UILabel class]] && 
+        KFNIsTimeString(((UILabel *)root).text)) {
+        KFNSetTimeVisibility(root,hide);
+        return;
+    }
+    for (UIView *child in root.subviews) KFNHideTimeLabels(child,hide,depth+1);
+}
+static void KFNSetSystemTimeInDateView(UIView *dateView,BOOL hide) {
+    if (!dateView) return;
+    Ivar timeIvar=class_getInstanceVariable([dateView class],"_timeLabel");
+    if (timeIvar && ivar_getTypeEncoding(timeIvar)[0]=='@') {
+        id clock=object_getIvar(dateView,timeIvar);
+        if ([clock isKindOfClass:[UIView class]]) KFNSetTimeVisibility(clock,hide);
+    }
+    // iOS 16 may use other internal subviews; this is scoped
+    // specifically to SBFLockScreenDateView.
+    KFNHideTimeLabels(dateView,hide,0);
+}
+static void KFNSetSystemTimeInTree(UIView *node,BOOL hide,NSUInteger depth) {
+    if (!node || depth>20) return;
+    Class dateClass=NSClassFromString(@"SBFLockScreenDateView");
+    if (dateClass && [node isKindOfClass:dateClass]) {
+        KFNSetSystemTimeInDateView(node,hide);
+        return;
+    }
+    if ([node isKindOfClass:[KFNReferenceLockView class]]) return;
+    for (UIView *child in node.subviews)
+        KFNSetSystemTimeInTree(child,hide,depth+1);
+}
+
 static void KFNRefresh(UIViewController *vc) {
     if (!vc||!vc.isViewLoaded) return;
     UIView *host=vc.view;
     KFNReferenceLockView *view=objc_getAssociatedObject(host,KFNOverlayKey);
-    BOOL enabled=KFNFlag(CFSTR("lockThemeEnabled"),NO);
-    BOOL visible=enabled&&host.window!=nil&&(KFNLocked()||KFNTransitioningOut);
+    BOOL themed=KFNFlag(CFSTR("lockThemeEnabled"),NO);
+    BOOL replaceClock=KFNFlag(CFSTR("lockReplaceNativeClock"),YES);
+    BOOL visible=(themed||replaceClock)&&host.window!=nil&&
+                 (KFNLocked()||KFNTransitioningOut);
     if (!visible) {
-        if (view) { [view removeFromSuperview]; objc_setAssociatedObject(host,KFNOverlayKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+        KFNSetSystemTimeInTree(host,NO,0);
+        if (view) {
+            [view removeFromSuperview];
+            objc_setAssociatedObject(host,KFNOverlayKey,nil,
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
         return;
     }
+    BOOL clockOnly=!themed;
     if (!view) {
         view=[[KFNReferenceLockView alloc] initWithFrame:host.bounds];
-        objc_setAssociatedObject(host,KFNOverlayKey,view,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        view.clockOnlyMode=clockOnly;
+        objc_setAssociatedObject(host,KFNOverlayKey,view,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [host addSubview:view];
+        [view reloadReference];
+    } else if (view.clockOnlyMode!=clockOnly) {
+        view.clockOnlyMode=clockOnly;
         [view reloadReference];
     }
     if (!CGRectEqualToRect(view.frame,host.bounds)) view.frame=host.bounds;
     [host bringSubviewToFront:view];
+    // Never hide stock time before a replacement is in place.
+    KFNSetSystemTimeInTree(host,replaceClock,0);
 }
 static void KFNPrefsChanged(CFNotificationCenterRef center, void *observer, CFStringRef name,
                             const void *object, CFDictionaryRef userInfo) {
@@ -670,6 +762,7 @@ static void KFNPrefsChanged(CFNotificationCenterRef center, void *observer, CFSt
     // Remove after the cover sheet really disappeared.
     KFNTransitioningOut=NO;
     UIView *host=((UIViewController *)self).view;
+    KFNSetSystemTimeInTree(host,NO,0);
     KFNReferenceLockView *view=objc_getAssociatedObject(host,KFNOverlayKey);
     [view removeFromSuperview];
     objc_setAssociatedObject(host,KFNOverlayKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -677,6 +770,19 @@ static void KFNPrefsChanged(CFNotificationCenterRef center, void *observer, CFSt
 }
 %end
 %end
+
+%group KFNNativeDateClockGroup
+%hook SBFLockScreenDateView
+- (void)layoutSubviews {
+    %orig;
+    BOOL hasCustomClock=KFNCoverSheet && KFNCoverSheet.isViewLoaded &&
+       objc_getAssociatedObject(KFNCoverSheet.view,KFNOverlayKey)!=nil;
+    KFNSetSystemTimeInDateView((UIView *)self,
+        hasCustomClock && KFNFlag(CFSTR("lockReplaceNativeClock"),YES));
+}
+%end
+%end
+
 %ctor {
     @autoreleasepool {
         if (![[[NSBundle mainBundle] bundleIdentifier] isEqualToString:@"com.apple.springboard"]) return;
@@ -684,5 +790,7 @@ static void KFNPrefsChanged(CFNotificationCenterRef center, void *observer, CFSt
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),NULL,
             KFNPrefsChanged,KFNChanged,NULL,CFNotificationSuspensionBehaviorDeliverImmediately);
         %init(KFNBlueReferenceGroup);
+        if (NSClassFromString(@"SBFLockScreenDateView"))
+            %init(KFNNativeDateClockGroup);
     }
 }

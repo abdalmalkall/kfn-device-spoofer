@@ -97,6 +97,7 @@ static NSString *KFNArabicLabel(NSString *name) {
       @"Apply":@"تطبيق التغييرات",
       @"Apply / Respring":@"تطبيق وإعادة تشغيل الواجهة",
       @"KFN Blue Lock Screen":@"ساعة شاشة القفل KFN",
+      @"Replace original lock clock":@"استبدال ساعة القفل الأصلية",
       @"Enable blue Lock Screen":@"تفعيل شاشة القفل المخصصة",
       @"24-hour clock":@"الساعة بنظام 24 ساعة",
       @"Show battery":@"إظهار البطارية",

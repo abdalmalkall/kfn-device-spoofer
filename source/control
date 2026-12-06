@@ -1,8 +1,8 @@
 Package: com.roboa.ios26spoofer
 Name: KFN Device Spoofer
-Version: 1.5.0~beta4
+Version: 1.5.0~beta5
 Architecture: iphoneos-arm64
-Description: Arabic KFN tweaks, global compact charging ring with size and position controls, lock screen and device labels.
+Description: KFN lock-screen clock replacement, Arabic settings and global charging battery circle.
 Maintainer: RoboA
 Author: RoboA
 Section: Tweaks
