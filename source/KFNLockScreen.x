@@ -4,292 +4,485 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <math.h>
 
-// KFN Blue Lock Screen for iOS 16 rootless. A visual, noninteractive overlay.
-// Original iOS lock and passcode mechanisms are never replaced.
-static CFStringRef const KFNLockDomain = CFSTR("com.roboa.ios26spoofer");
-static CFStringRef const KFNLockChanged = CFSTR("com.roboa.ios26spoofer/preferences.changed");
-static const void *KFNLockKey = &KFNLockKey;
-static __weak UIViewController *KFNActiveCoverSheet;
+// KFN Blue Reference Layout 1.4.1
+// Visual-only overlay in SpringBoard. Never hooks authentication or touch handling.
+static CFStringRef const KFNDomain = CFSTR("com.roboa.ios26spoofer");
+static CFStringRef const KFNChanged = CFSTR("com.roboa.ios26spoofer/preferences.changed");
+static const void *KFNOverlayKey = &KFNOverlayKey;
+static __weak UIViewController *KFNCoverSheet;
+static BOOL KFNTransitioningOut=NO;
 
-static BOOL KFNLockBool(CFStringRef key, BOOL fallback) {
-    CFPreferencesAppSynchronize(KFNLockDomain);
-    CFTypeRef v = CFPreferencesCopyAppValue(key, KFNLockDomain);
-    if (!v) return fallback;
-    BOOL out = fallback;
-    if (CFGetTypeID(v) == CFBooleanGetTypeID()) out = CFBooleanGetValue((CFBooleanRef)v);
-    CFRelease(v);
-    return out;
+static BOOL KFNFlag(CFStringRef key, BOOL fallback) {
+    CFTypeRef value = CFPreferencesCopyAppValue(key, KFNDomain);
+    if (!value) return fallback;
+    BOOL result = fallback;
+    if (CFGetTypeID(value) == CFBooleanGetTypeID()) result = CFBooleanGetValue((CFBooleanRef)value);
+    CFRelease(value);
+    return result;
 }
 
-static NSString *KFNLockString(CFStringRef key, NSString *fallback) {
-    CFPreferencesAppSynchronize(KFNLockDomain);
-    CFTypeRef v = CFPreferencesCopyAppValue(key, KFNLockDomain);
-    if (!v) return fallback;
-    NSString *out = fallback;
-    if (CFGetTypeID(v) == CFStringGetTypeID()) {
-        NSString *candidate = (__bridge NSString *)v;
-        if (candidate.length > 0 && candidate.length <= 100) out = [candidate copy];
+static NSString *KFNValue(CFStringRef key, NSString *fallback) {
+    CFTypeRef value = CFPreferencesCopyAppValue(key, KFNDomain);
+    if (!value) return fallback;
+    NSString *result = fallback;
+    if (CFGetTypeID(value) == CFStringGetTypeID()) {
+        NSString *input = (__bridge NSString *)value;
+        if (input.length && input.length < 101) result = [input copy];
     }
-    CFRelease(v);
-    return out;
+    CFRelease(value);
+    return result;
 }
 
-static UIColor *KFNBlue(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+static CGFloat KFNNumeric(CFStringRef key, CGFloat fallback, CGFloat min, CGFloat max) {
+    NSString *value = KFNValue(key, @"");
+    if (!value.length) return fallback;
+    NSScanner *scanner = [NSScanner scannerWithString:value];
+    double number = 0;
+    if (![scanner scanDouble:&number] || !scanner.isAtEnd) return fallback;
+    if (!isfinite(number)) return fallback;
+    return MIN(max, MAX(min, number));
+}
+
+static UIColor *KFNColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [UIColor colorWithRed:r green:g blue:b alpha:a];
 }
 
-static BOOL KFNIsActuallyLocked(void) {
-    Class cls = NSClassFromString(@"SBLockScreenManager");
-    SEL shared = NSSelectorFromString(@"sharedInstance");
-    SEL locked = NSSelectorFromString(@"isUILocked");
-    if (!cls || ![cls respondsToSelector:shared]) return NO;
-    id manager = ((id (*)(id, SEL))objc_msgSend)((id)cls, shared);
-    if (!manager || ![manager respondsToSelector:locked]) return NO;
-    return ((BOOL (*)(id, SEL))objc_msgSend)(manager, locked);
+// Keep authentication and native gestures fully under iOS control.
+// Some iOS 16 builds do not expose exactly the same lock-state selector.
+static BOOL KFNLocked(void) {
+    Class klass=NSClassFromString(@"SBLockScreenManager");
+    SEL shared=NSSelectorFromString(@"sharedInstance");
+    id manager=(klass && [klass respondsToSelector:shared]) ?
+        ((id (*)(id,SEL))objc_msgSend)((id)klass,shared) : nil;
+    if (!manager) return YES; // CoverSheet lifecycle remains the fallback.
+    for (NSString *name in @[@"isPasscodeLockVisible",@"isPasscodeVisible"]) {
+        SEL selector=NSSelectorFromString(name);
+        if ([manager respondsToSelector:selector] &&
+            ((BOOL (*)(id,SEL))objc_msgSend)(manager,selector)) return NO;
+    }
+    for (NSString *name in @[@"isUILocked", @"isLocked"]) {
+        SEL selector=NSSelectorFromString(name);
+        if ([manager respondsToSelector:selector]) {
+            return ((BOOL (*)(id,SEL))objc_msgSend)(manager,selector);
+        }
+    }
+    return YES; // Only when no supported lock-state getter is present.
 }
 
-@interface KFNBlueLockOverlay : UIView
-@property (nonatomic, strong) CAGradientLayer *backGradient;
-@property (nonatomic, strong) CAGradientLayer *upperGlow;
-@property (nonatomic, strong) CAGradientLayer *lowerGlow;
-@property (nonatomic, strong) UILabel *dateText;
-@property (nonatomic, strong) UILabel *clockText;
-@property (nonatomic, strong) UILabel *batteryText;
-@property (nonatomic, strong) UILabel *accessoryText;
-@property (nonatomic, strong) UIView *batteryTrack;
-@property (nonatomic, strong) UIView *batteryFill;
-@property (nonatomic, strong) NSArray<UILabel *> *taskTexts;
-@property (nonatomic, strong) NSTimer *refreshTimer;
-- (void)reloadAppearance;
+static void KFNStrokeDigit(UIBezierPath *p, unichar c, CGFloat x, CGFloat y,
+                           CGFloat width, CGFloat height) {
+    CGFloat l=x+6, r=x+width-6, m=x+width/2, t=y+4, b=y+height-4, v=(b-t), a=width/2-6;
+    switch (c) {
+        case '0': {
+            [p moveToPoint:CGPointMake(m,t)];
+            [p addCurveToPoint:CGPointMake(r,y+height/2) controlPoint1:CGPointMake(r+2,t) controlPoint2:CGPointMake(r,y+v*.28)];
+            [p addCurveToPoint:CGPointMake(m,b) controlPoint1:CGPointMake(r,b-v*.22) controlPoint2:CGPointMake(r+2,b)];
+            [p addCurveToPoint:CGPointMake(l,y+height/2) controlPoint1:CGPointMake(l-2,b) controlPoint2:CGPointMake(l,b-v*.28)];
+            [p addCurveToPoint:CGPointMake(m,t) controlPoint1:CGPointMake(l,t+v*.22) controlPoint2:CGPointMake(l-2,t)];
+            [p closePath]; break;
+        }
+        case '1':
+            [p moveToPoint:CGPointMake(l+2,t+37)];
+            [p addLineToPoint:CGPointMake(m+5,t)];
+            [p addLineToPoint:CGPointMake(m+5,b)];
+            break;
+        case '2':
+            [p moveToPoint:CGPointMake(l+1,t+52)];
+            [p addCurveToPoint:CGPointMake(m,t) controlPoint1:CGPointMake(l-2,t+10) controlPoint2:CGPointMake(l+7,t)];
+            [p addCurveToPoint:CGPointMake(r,t+58) controlPoint1:CGPointMake(r-6,t) controlPoint2:CGPointMake(r+4,t+17)];
+            [p addCurveToPoint:CGPointMake(l,b) controlPoint1:CGPointMake(r,b-v*.34) controlPoint2:CGPointMake(l,b-v*.20)];
+            [p addLineToPoint:CGPointMake(r,b)]; break;
+        case '3':
+            [p moveToPoint:CGPointMake(l,t+24)];
+            [p addCurveToPoint:CGPointMake(r-2,t+v*.22) controlPoint1:CGPointMake(m-4,t-12) controlPoint2:CGPointMake(r+6,t+8)];
+            [p addCurveToPoint:CGPointMake(m,t+v*.49) controlPoint1:CGPointMake(r,t+v*.4) controlPoint2:CGPointMake(m+6,t+v*.48)];
+            [p addCurveToPoint:CGPointMake(r-2,b-v*.23) controlPoint1:CGPointMake(r+4,t+v*.5) controlPoint2:CGPointMake(r+4,b-v*.4)];
+            [p addCurveToPoint:CGPointMake(l,b-24) controlPoint1:CGPointMake(r+4,b+7) controlPoint2:CGPointMake(m-4,b+12)]; break;
+        case '4':
+            [p moveToPoint:CGPointMake(r-4,b)]; [p addLineToPoint:CGPointMake(r-4,t)];
+            [p moveToPoint:CGPointMake(r-4,t+v*.64)]; [p addLineToPoint:CGPointMake(l,t+v*.64)];
+            [p addLineToPoint:CGPointMake(l+width*.55,t)]; break;
+        case '5':
+            [p moveToPoint:CGPointMake(r,t)]; [p addLineToPoint:CGPointMake(l+2,t)];
+            [p addLineToPoint:CGPointMake(l+2,t+v*.44)];
+            [p addCurveToPoint:CGPointMake(r,b-v*.23) controlPoint1:CGPointMake(r-2,t+v*.37) controlPoint2:CGPointMake(r+4,t+v*.59)];
+            [p addCurveToPoint:CGPointMake(l,b-20) controlPoint1:CGPointMake(r+2,b+4) controlPoint2:CGPointMake(m-5,b+9)]; break;
+        case '6':
+            [p moveToPoint:CGPointMake(r-3,t+14)];
+            [p addCurveToPoint:CGPointMake(l,t+v*.57) controlPoint1:CGPointMake(m+3,t-6) controlPoint2:CGPointMake(l,t+v*.15)];
+            [p addCurveToPoint:CGPointMake(m,b) controlPoint1:CGPointMake(l,b) controlPoint2:CGPointMake(l+8,b+1)];
+            [p addCurveToPoint:CGPointMake(r,b-v*.21) controlPoint1:CGPointMake(r+3,b) controlPoint2:CGPointMake(r,b-v*.05)];
+            [p addCurveToPoint:CGPointMake(l,t+v*.57) controlPoint1:CGPointMake(r,t+v*.52) controlPoint2:CGPointMake(l,t+v*.47)]; break;
+        case '7':
+            [p moveToPoint:CGPointMake(l,t)]; [p addLineToPoint:CGPointMake(r,t)];
+            [p addLineToPoint:CGPointMake(m-6,b)]; break;
+        case '8': {
+            // Two tall loops, narrowed at the middle like the supplied reference.
+            CGFloat mid=t+v*.49;
+            [p moveToPoint:CGPointMake(m,mid)];
+            [p addCurveToPoint:CGPointMake(m,t) controlPoint1:CGPointMake(l-7,mid-v*.12) controlPoint2:CGPointMake(l-4,t-2)];
+            [p addCurveToPoint:CGPointMake(m,mid) controlPoint1:CGPointMake(r+4,t-2) controlPoint2:CGPointMake(r+7,mid-v*.12)];
+            [p closePath];
+            [p moveToPoint:CGPointMake(m,mid)];
+            [p addCurveToPoint:CGPointMake(m,b) controlPoint1:CGPointMake(l-9,mid+v*.12) controlPoint2:CGPointMake(l-6,b+3)];
+            [p addCurveToPoint:CGPointMake(m,mid) controlPoint1:CGPointMake(r+6,b+3) controlPoint2:CGPointMake(r+9,mid+v*.12)];
+            [p closePath]; break;
+        }
+        case '9':
+            [p moveToPoint:CGPointMake(r,t+v*.43)];
+            [p addCurveToPoint:CGPointMake(m,t) controlPoint1:CGPointMake(r,t+v*.14) controlPoint2:CGPointMake(r-4,t)];
+            [p addCurveToPoint:CGPointMake(l,t+v*.22) controlPoint1:CGPointMake(l+7,t) controlPoint2:CGPointMake(l-3,t+v*.08)];
+            [p addCurveToPoint:CGPointMake(r,t+v*.43) controlPoint1:CGPointMake(l-5,t+v*.44) controlPoint2:CGPointMake(r,t+v*.58)];
+            [p addCurveToPoint:CGPointMake(l,b-13) controlPoint1:CGPointMake(r,b-v*.03) controlPoint2:CGPointMake(m,b+6)];
+            break;
+        case ':': {
+            CGFloat rr=5;
+            [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x+width/2-rr,t+v*.28-rr,rr*2,rr*2)]];
+            [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x+width/2-rr,t+v*.72-rr,rr*2,rr*2)]];
+            break;
+        }
+        default: break;
+    }
+    (void)a;
+}
+
+
+// KFN_WALLPAPER_142: Settings-only custom background shared with SpringBoard.
+static NSString *const KFNPhotoFile = @"/var/mobile/Library/Preferences/com.roboa.ios26spoofer-lockscreen.jpg";
+static UIColor *KFNHexBackground(NSString *hex) {
+    NSString *s = [[hex stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+                   stringByReplacingOccurrencesOfString:@"#" withString:@""];
+    if (s.length != 6) return [UIColor colorWithRed:.02 green:.07 blue:.23 alpha:1];
+    unsigned int rgb=0;
+    NSScanner *scanner=[NSScanner scannerWithString:s];
+    if (![scanner scanHexInt:&rgb] || !scanner.isAtEnd) return [UIColor colorWithRed:.02 green:.07 blue:.23 alpha:1];
+    return [UIColor colorWithRed:((rgb>>16)&255)/255.0
+                           green:((rgb>>8)&255)/255.0
+                            blue:(rgb&255)/255.0 alpha:1];
+}
+
+@interface KFNReferenceLockView : UIView
+@property(nonatomic,strong) CALayer *wallpaper;
+@property(nonatomic,strong) CAGradientLayer *base;
+@property(nonatomic,strong) CAGradientLayer *topLight;
+@property(nonatomic,strong) CAGradientLayer *bottomLight;
+@property(nonatomic,strong) CAGradientLayer *blueRim;
+@property(nonatomic,strong) CAShapeLayer *faintLines;
+@property(nonatomic,strong) CAShapeLayer *digits;
+@property(nonatomic,strong) UILabel *date;
+@property(nonatomic,strong) UILabel *battery;
+@property(nonatomic,strong) UILabel *batteryCaption;
+@property(nonatomic,strong) UIView *batteryBar;
+@property(nonatomic,strong) UIView *batteryFill;
+@property(nonatomic,strong) NSArray<UILabel *> *tasks;
+@property(nonatomic,strong) UIView *leftButton;
+@property(nonatomic,strong) UIView *rightButton;
+@property(nonatomic,strong) NSTimer *updateTimer;
+@property(nonatomic,copy) NSString *currentTime;
+- (void)reloadReference;
 @end
 
-@implementation KFNBlueLockOverlay
-
-- (UILabel *)labelWithSize:(CGFloat)size color:(UIColor *)color {
-    UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
-    label.font = [UIFont fontWithName:@"HelveticaNeue-Light" size:size] ?: [UIFont systemFontOfSize:size];
-    label.textColor = color;
-    label.backgroundColor = [UIColor clearColor];
-    label.adjustsFontSizeToFitWidth = YES;
-    label.minimumScaleFactor = 0.68;
-    [self addSubview:label];
-    return label;
+@implementation KFNReferenceLockView
+- (UILabel *)makeLabel:(CGFloat)size color:(UIColor *)color {
+    UILabel *v=[[UILabel alloc] initWithFrame:CGRectZero];
+    v.textColor=color;
+    v.font=[UIFont fontWithName:@"HelveticaNeue-Light" size:size] ?: [UIFont systemFontOfSize:size weight:UIFontWeightLight];
+    v.backgroundColor=[UIColor clearColor];
+    v.adjustsFontSizeToFitWidth=YES;
+    v.minimumScaleFactor=.72;
+    [self addSubview:v];
+    return v;
 }
-
+- (UIView *)circleWithSymbol:(NSString *)symbol {
+    UIView *circle=[[UIView alloc] initWithFrame:CGRectZero];
+    circle.backgroundColor=KFNColor(.54,.58,.68,.48);
+    circle.layer.cornerRadius=24;
+    circle.layer.borderWidth=.7;
+    circle.layer.borderColor=KFNColor(.8,.9,1,.14).CGColor;
+    UIImage *img=[UIImage systemImageNamed:symbol];
+    UIImageView *view=[[UIImageView alloc] initWithImage:[img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
+    view.contentMode=UIViewContentModeScaleAspectFit;
+    view.tintColor=KFNColor(.86,.93,1,.9);
+    view.frame=CGRectMake(12,12,24,24);
+    [circle addSubview:view];
+    [self addSubview:circle];
+    return circle;
+}
 - (instancetype)initWithFrame:(CGRect)frame {
-    if ((self = [super initWithFrame:frame])) {
-        // All touches pass through to iOS (unlock, flashlight, camera and passcode).
-        self.userInteractionEnabled = NO;
-        self.backgroundColor = [UIColor clearColor];
-        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-
-        self.backGradient = [CAGradientLayer layer];
-        self.backGradient.colors = @[(id)KFNBlue(0.015,0.025,0.075,1).CGColor,
-                                     (id)KFNBlue(0.015,0.07,0.27,1).CGColor,
-                                     (id)KFNBlue(0.01,0.027,0.085,1).CGColor];
-        self.backGradient.locations = @[@0,@0.48,@1];
-        self.backGradient.startPoint = CGPointMake(0.0,0.0);
-        self.backGradient.endPoint = CGPointMake(0.9,1.0);
-        [self.layer addSublayer:self.backGradient];
-
-        self.upperGlow = [CAGradientLayer layer];
-        self.upperGlow.type = kCAGradientLayerRadial;
-        self.upperGlow.colors = @[(id)KFNBlue(0.03,0.33,1.0,0.73).CGColor,
-                                  (id)KFNBlue(0.00,0.12,0.7,0.22).CGColor,
-                                  (id)KFNBlue(0,0,0,0).CGColor];
-        self.upperGlow.startPoint = CGPointMake(0.82,0.14);
-        self.upperGlow.endPoint = CGPointMake(1.5,0.88);
-        [self.layer addSublayer:self.upperGlow];
-
-        self.lowerGlow = [CAGradientLayer layer];
-        self.lowerGlow.type = kCAGradientLayerRadial;
-        self.lowerGlow.colors = @[(id)KFNBlue(0.0,0.54,1.0,0.68).CGColor,
-                                  (id)KFNBlue(0.02,0.24,0.76,0.22).CGColor,
-                                  (id)KFNBlue(0,0,0,0).CGColor];
-        self.lowerGlow.startPoint = CGPointMake(0.06,0.93);
-        self.lowerGlow.endPoint = CGPointMake(0.86,0.18);
-        [self.layer addSublayer:self.lowerGlow];
-
-        UIColor *light = KFNBlue(0.40,0.88,1,1);
-        self.dateText = [self labelWithSize:16 color:light];
-        self.dateText.textAlignment = NSTextAlignmentCenter;
-        self.clockText = [self labelWithSize:188 color:light];
-        self.clockText.font = [UIFont fontWithName:@"HelveticaNeue-UltraLight" size:188] ?: [UIFont systemFontOfSize:188 weight:UIFontWeightUltraLight];
-        self.clockText.minimumScaleFactor = 0.53;
-        self.clockText.textAlignment = NSTextAlignmentCenter;
-        self.clockText.layer.shadowColor = KFNBlue(0.1,0.65,1.0,1).CGColor;
-        self.clockText.layer.shadowOpacity = 0.5;
-        self.clockText.layer.shadowRadius = 21;
-        self.clockText.layer.shadowOffset = CGSizeZero;
-
-        self.batteryText = [self labelWithSize:14 color:light];
-        self.accessoryText = [self labelWithSize:12 color:KFNBlue(0.43,0.75,0.9,0.86)];
-        self.batteryTrack = [[UIView alloc] initWithFrame:CGRectZero];
-        self.batteryTrack.backgroundColor = KFNBlue(0.14,0.42,0.61,0.7);
-        self.batteryTrack.layer.cornerRadius = 3;
-        [self addSubview:self.batteryTrack];
-        self.batteryFill = [[UIView alloc] initWithFrame:CGRectZero];
-        self.batteryFill.backgroundColor = light;
-        self.batteryFill.layer.cornerRadius = 3;
-        [self.batteryTrack addSubview:self.batteryFill];
-
-        NSMutableArray *taskLabels = [NSMutableArray array];
-        for (int i = 0; i < 3; ++i) {
-            UILabel *label = [self labelWithSize:11 color:KFNBlue(0.49,0.79,0.98,0.94)];
-            label.lineBreakMode = NSLineBreakByTruncatingTail;
-            [taskLabels addObject:label];
+    if ((self=[super initWithFrame:frame])) {
+        self.userInteractionEnabled=NO;
+        self.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+        self.backgroundColor=KFNColor(.018,.039,.12,1);
+        self.clipsToBounds=YES;
+        UIColor *cyan=KFNColor(.43,.85,1,1);
+        self.base=[CAGradientLayer layer];
+        self.base.colors=@[(__bridge id)KFNColor(.006,.018,.045,1).CGColor,
+                           (__bridge id)KFNColor(.013,.045,.20,1).CGColor,
+                           (__bridge id)KFNColor(.007,.024,.095,1).CGColor];
+        self.base.locations=@[@0,@.38,@1];
+        self.base.startPoint=CGPointMake(0,0); self.base.endPoint=CGPointMake(1,1);
+        [self.layer addSublayer:self.base];
+        self.topLight=[CAGradientLayer layer];
+        self.topLight.type=kCAGradientLayerRadial;
+        self.topLight.colors=@[(__bridge id)KFNColor(.015,.32,1,.84).CGColor,
+                               (__bridge id)KFNColor(.004,.19,.75,.38).CGColor,
+                               (__bridge id)KFNColor(.001,.04,.25,0).CGColor];
+        self.topLight.locations=@[@0,@.48,@1];
+        self.topLight.startPoint=CGPointMake(.68,.17);
+        self.topLight.endPoint=CGPointMake(.09,.92);
+        [self.layer addSublayer:self.topLight];
+        self.bottomLight=[CAGradientLayer layer];
+        self.bottomLight.type=kCAGradientLayerRadial;
+        self.bottomLight.colors=@[(__bridge id)KFNColor(0,.56,1,.76).CGColor,
+                                  (__bridge id)KFNColor(.005,.30,1,.41).CGColor,
+                                  (__bridge id)KFNColor(0,.04,.16,0).CGColor];
+        self.bottomLight.locations=@[@0,@.42,@1];
+        self.bottomLight.startPoint=CGPointMake(.08,.88);
+        self.bottomLight.endPoint=CGPointMake(.87,.23);
+        [self.layer addSublayer:self.bottomLight];
+        self.blueRim=[CAGradientLayer layer];
+        self.blueRim.type=kCAGradientLayerRadial;
+        self.blueRim.colors=@[(__bridge id)KFNColor(.0,.32,1,.5).CGColor,
+                              (__bridge id)KFNColor(.03,.14,.56,.20).CGColor,
+                              (__bridge id)KFNColor(0,.01,.05,0).CGColor];
+        self.blueRim.startPoint=CGPointMake(.84,.98);
+        self.blueRim.endPoint=CGPointMake(.2,.34);
+        [self.layer addSublayer:self.blueRim];
+        self.faintLines=[CAShapeLayer layer];
+        self.faintLines.fillColor=nil;
+        self.faintLines.strokeColor=KFNColor(.25,.59,1,.032).CGColor;
+        self.faintLines.lineWidth=.7;
+        [self.layer addSublayer:self.faintLines];
+        self.digits=[CAShapeLayer layer];
+        self.digits.fillColor=nil;
+        self.digits.strokeColor=cyan.CGColor;
+        self.digits.lineWidth=7.7;
+        self.digits.lineCap=kCALineCapRound;
+        self.digits.lineJoin=kCALineJoinRound;
+        self.digits.shadowColor=KFNColor(.05,.55,1,1).CGColor;
+        self.digits.shadowOpacity=.24;
+        self.digits.shadowRadius=14;
+        self.digits.shadowOffset=CGSizeZero;
+        [self.layer addSublayer:self.digits];
+        self.date=[self makeLabel:15 color:KFNColor(.58,.87,1,.88)];
+        self.date.textAlignment=NSTextAlignmentCenter;
+        self.battery=[self makeLabel:12 color:KFNColor(.53,.84,1,.95)];
+        self.batteryCaption=[self makeLabel:11 color:KFNColor(.50,.78,.96,.75)];
+        self.batteryBar=[[UIView alloc] initWithFrame:CGRectZero];
+        self.batteryBar.backgroundColor=KFNColor(.17,.48,.74,.5);
+        self.batteryBar.layer.cornerRadius=3;
+        [self addSubview:self.batteryBar];
+        self.batteryFill=[[UIView alloc] initWithFrame:CGRectZero];
+        self.batteryFill.backgroundColor=cyan;
+        self.batteryFill.layer.cornerRadius=3;
+        [self.batteryBar addSubview:self.batteryFill];
+        NSMutableArray *taskArray=[NSMutableArray array];
+        for(int i=0;i<3;i++) {
+            UILabel *task=[self makeLabel:10.8 color:KFNColor(.60,.86,1,.9)];
+            task.lineBreakMode=NSLineBreakByTruncatingTail;
+            [taskArray addObject:task];
         }
-        self.taskTexts = taskLabels;
-        [UIDevice currentDevice].batteryMonitoringEnabled = YES;
-        [self reloadAppearance];
-        self.refreshTimer = [NSTimer scheduledTimerWithTimeInterval:15
-                                                             target:self
-                                                           selector:@selector(updateLiveContent)
-                                                           userInfo:nil repeats:YES];
+        self.tasks=taskArray;
+        self.leftButton=[self circleWithSymbol:@"flashlight.on.fill"];
+        self.rightButton=[self circleWithSymbol:@"camera.fill"];
+        self.userInteractionEnabled=NO; // Let iOS handle swipe, Face ID, passcode and shortcuts.
+        // Insert the photo BETWEEN blue gradients and the cyan digits.
+        // A UIImageView subview would cover all CAShapeLayer clock digits.
+        self.wallpaper=[CALayer layer];
+        self.wallpaper.contentsGravity=kCAGravityResizeAspectFill;
+        self.wallpaper.masksToBounds=YES;
+        [self.layer insertSublayer:self.wallpaper above:self.faintLines];
+        [UIDevice currentDevice].batteryMonitoringEnabled=YES;
+        [self reloadReference];
+        self.updateTimer=[NSTimer scheduledTimerWithTimeInterval:10 target:self selector:@selector(updateLive)
+                                                       userInfo:nil repeats:YES];
     }
     return self;
 }
-
 - (void)willMoveToSuperview:(UIView *)newSuperview {
-    if (!newSuperview) {
-        [self.refreshTimer invalidate];
-        self.refreshTimer = nil;
-    }
+    if (!newSuperview) { [self.updateTimer invalidate]; self.updateTimer=nil; }
     [super willMoveToSuperview:newSuperview];
 }
-
-- (void)reloadAppearance {
-    BOOL showBattery = KFNLockBool(CFSTR("lockBattery"), YES);
-    BOOL showTasks = KFNLockBool(CFSTR("lockTasks"), YES);
-    self.batteryText.hidden = !showBattery;
-    self.accessoryText.hidden = !showBattery;
-    self.batteryTrack.hidden = !showBattery;
-    for (UILabel *label in self.taskTexts) label.hidden = !showTasks;
-
-    NSArray *names = @[
-        KFNLockString(CFSTR("lockTask1"), @"Prepare for review"),
-        KFNLockString(CFSTR("lockTask2"), @"Finish my design"),
-        KFNLockString(CFSTR("lockTask3"), @"Prepare concept")
-    ];
-    [self.taskTexts enumerateObjectsUsingBlock:^(UILabel *label, NSUInteger idx, BOOL *stop) {
-        label.text = [@"○ " stringByAppendingString:names[idx]];
-    }];
-    [self updateLiveContent];
+- (void)reloadBackground {
+    NSString *mode=KFNValue(CFSTR("lockBackgroundMode"), @"gradient");
+    BOOL usePhoto=[mode isEqualToString:@"photo"];
+    BOOL useSolid=[mode isEqualToString:@"solid"];
+    UIImage *image=usePhoto?[UIImage imageWithContentsOfFile:KFNPhotoFile]:nil;
+    if (usePhoto && !image) { usePhoto=NO; useSolid=NO; } // Safe fallback.
+    self.wallpaper.hidden=!usePhoto;
+    self.wallpaper.contents=usePhoto?(__bridge id)image.CGImage:nil;
+    self.backgroundColor=useSolid?KFNHexBackground(KFNValue(CFSTR("lockBackgroundHex"),@"#081B54")):[UIColor clearColor];
+    BOOL showGradient=!useSolid&&!usePhoto;
+    self.base.hidden=!showGradient;
+    self.topLight.hidden=!showGradient;
+    self.bottomLight.hidden=!showGradient;
+    self.blueRim.hidden=!showGradient;
+    self.faintLines.hidden=!showGradient;
 }
-
-- (void)updateLiveContent {
-    NSDate *now = [NSDate date];
-    NSDateFormatter *df = [[NSDateFormatter alloc] init];
-    df.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-    df.dateFormat = @"EEE d MMM";
-    self.dateText.text = [df stringFromDate:now];
-    df.dateFormat = KFNLockBool(CFSTR("lock24Hour"), YES) ? @"HH:mm" : @"hh:mm";
-    self.clockText.text = [df stringFromDate:now];
-    float charge = [UIDevice currentDevice].batteryLevel;
-    self.batteryText.text = (charge >= 0.0f) ?
-        [NSString stringWithFormat:@"◉  %.0f%%",charge*100.0f] : @"◉  --%";
-    self.accessoryText.text = KFNLockString(CFSTR("lockBatteryLabel"), @"iPhone battery");
+- (void)reloadReference {
+    CFPreferencesAppSynchronize(KFNDomain);
+    [self reloadBackground];
+    BOOL showBattery=KFNFlag(CFSTR("lockBattery"),YES);
+    BOOL showTasks=KFNFlag(CFSTR("lockTasks"),YES);
+    self.battery.hidden=!showBattery;
+    self.batteryCaption.hidden=!showBattery;
+    self.batteryBar.hidden=!showBattery;
+    NSArray *values=@[
+      KFNValue(CFSTR("lockTask1"),KFNFlag(CFSTR("lockArabicUI"),YES)?@"تحضير للمراجعة":@"Prepare for Review"),
+      KFNValue(CFSTR("lockTask2"),KFNFlag(CFSTR("lockArabicUI"),YES)?@"إنهاء التصميم":@"Finish my design"),
+      KFNValue(CFSTR("lockTask3"),KFNFlag(CFSTR("lockArabicUI"),YES)?@"تحضير الفكرة":@"Prepare concept.")
+    ];
+    [self.tasks enumerateObjectsUsingBlock:^(UILabel *label, NSUInteger i, BOOL *stop) {
+        label.hidden=!showTasks;
+        label.text=[@"◯  " stringByAppendingString:values[i]];
+    }];
+    [self updateLive];
+}
+- (void)updateLive {
+    NSDateFormatter *fmt=[NSDateFormatter new];
+    BOOL arabic=KFNFlag(CFSTR("lockArabicUI"),YES);
+    fmt.locale=[NSLocale localeWithLocaleIdentifier:arabic?@"ar_JO":@"en_US_POSIX"];
+    fmt.dateFormat=arabic?@"EEEE، d MMMM":@"EEE d MMM";
+    self.date.text=[fmt stringFromDate:[NSDate date]];
+    // ASCII numerals are required by the custom vector clock renderer.
+    fmt.locale=[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    fmt.dateFormat=KFNFlag(CFSTR("lock24Hour"),YES) ? @"HH:mm" : @"hh:mm";
+    NSString *time=[fmt stringFromDate:[NSDate date]];
+    if (![time isEqualToString:self.currentTime]) {
+        self.currentTime=time;
+        [self setNeedsLayout];
+    }
+    float charge=[UIDevice currentDevice].batteryLevel;
+    self.battery.text=(charge>=0)?[NSString stringWithFormat:@"◉  %.0f%%",charge*100.0f]:@"◉  --%";
+    self.batteryCaption.text=KFNValue(CFSTR("lockBatteryLabel"),KFNFlag(CFSTR("lockArabicUI"),YES)?@"بطارية الآيفون":@"WH-1000XM5");
     [self setNeedsLayout];
 }
-
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat w = CGRectGetWidth(self.bounds), h = CGRectGetHeight(self.bounds);
-    if (w < 100 || h < 200) return;
-
-    // Stop the opaque background above the *native* iOS flashlight/camera buttons.
-    CGFloat opaqueHeight = MAX(0,h - 120);
-    CGRect back = CGRectMake(0,0,w,opaqueHeight);
-    self.backGradient.frame = back;
-    self.upperGlow.frame = back;
-    self.lowerGlow.frame = back;
-
-    CGFloat top = MAX(self.safeAreaInsets.top,44);
-    self.dateText.frame = CGRectMake(16, top+28, w-32, 25);
-    self.clockText.frame = CGRectMake(4,top+87,w-8,230);
-
-    CGFloat y = h-235;
-    CGFloat sectionWidth = (w-54)*0.44;
-    self.batteryText.frame = CGRectMake(20,y+4,sectionWidth,22);
-    self.accessoryText.frame = CGRectMake(20,y+25,sectionWidth,20);
-    self.batteryTrack.frame = CGRectMake(20,y+52,sectionWidth,6);
-    float level = [UIDevice currentDevice].batteryLevel;
-    CGFloat percentage = (level >= 0.0f) ? MAX(0,MIN(1,level)) : 0;
-    self.batteryFill.frame = CGRectMake(0,0,sectionWidth*percentage,6);
-
-    CGFloat rightX = 20 + sectionWidth + 16;
-    CGFloat rightWidth = MAX(60,w-rightX-14);
-    for (NSUInteger i=0;i<self.taskTexts.count;i++) {
-        self.taskTexts[i].frame = CGRectMake(rightX,y+(i*18),rightWidth,18);
+    CGFloat w=CGRectGetWidth(self.bounds),h=CGRectGetHeight(self.bounds);
+    if (w<150||h<300) return;
+    self.wallpaper.frame=self.bounds;
+    self.base.frame=self.bounds;
+    self.topLight.frame=self.bounds;
+    self.bottomLight.frame=self.bounds;
+    self.blueRim.frame=self.bounds;
+    UIBezierPath *streaks=[UIBezierPath bezierPath];
+    for (NSInteger i=0;i<14;i++) {
+        CGFloat x=(CGFloat)i*47-120;
+        [streaks moveToPoint:CGPointMake(x,0)];
+        [streaks addLineToPoint:CGPointMake(x+w*.4,h)];
     }
+    self.faintLines.frame=self.bounds;
+    self.faintLines.path=streaks.CGPath;
+    CGFloat yDate=MAX(self.safeAreaInsets.top+28,87);
+    self.date.frame=CGRectMake(20,yDate,w-40,23);
+
+    CGFloat clockTop=KFNNumeric(CFSTR("lockClockTop"),yDate+48,105,h*.30);
+    CGFloat clockHeight=KFNNumeric(CFSTR("lockClockHeight"),MIN(318,h*.405),230,h*.52);
+    CGFloat digitWidth=60,colonWidth=23,gap=11;
+    CGFloat unitWidth=digitWidth*4+colonWidth+gap*4;
+    CGFloat scaleX=(w-34)/unitWidth;
+    CGFloat scaleY=clockHeight/310.0;
+    UIBezierPath *path=[UIBezierPath bezierPath];
+    NSString *time=self.currentTime ?: @"18:10";
+    CGFloat x=0;
+    for(NSUInteger i=0;i<time.length;i++) {
+        unichar c=[time characterAtIndex:i];
+        CGFloat cw=(c==':')?colonWidth:digitWidth;
+        KFNStrokeDigit(path,c,x,0,cw,310);
+        x+=cw+gap;
+    }
+    CGAffineTransform tf=CGAffineTransformMake(scaleX,0,0,scaleY,17,clockTop);
+    [path applyTransform:tf];
+    self.digits.frame=self.bounds;
+    self.digits.path=path.CGPath;
+    self.digits.lineWidth=7.3*MIN(scaleX,1.2);
+
+    CGFloat panelTop=h-KFNNumeric(CFSTR("lockPanelOffset"),205,155,275);
+    CGFloat leftX=21,leftWidth=(w-52)*.43;
+    self.battery.frame=CGRectMake(leftX,panelTop,leftWidth,18);
+    self.batteryCaption.frame=CGRectMake(leftX,panelTop+17,leftWidth+8,17);
+    self.batteryBar.frame=CGRectMake(leftX,panelTop+44,leftWidth,5);
+    float charge=[UIDevice currentDevice].batteryLevel;
+    CGFloat fraction=charge<0 ? .75 : MAX(0,MIN(1,charge));
+    self.batteryFill.frame=CGRectMake(0,0,leftWidth*fraction,5);
+    CGFloat taskX=leftX+leftWidth+15;
+    for(NSUInteger i=0;i<self.tasks.count;i++) {
+        self.tasks[i].frame=CGRectMake(taskX,panelTop+i*17,w-taskX-8,17);
+    }
+    CGFloat buttonY=h-101;
+    self.leftButton.frame=CGRectMake(40,buttonY,48,48);
+    self.rightButton.frame=CGRectMake(w-88,buttonY,48,48);
 }
 @end
 
-static void KFNRefreshLockScreen(UIViewController *vc) {
-    if (!vc || !vc.isViewLoaded) return;
-    UIView *host = vc.view;
-    KFNBlueLockOverlay *overlay = objc_getAssociatedObject(host,KFNLockKey);
-    BOOL enabled = KFNLockBool(CFSTR("lockThemeEnabled"), NO);
-    BOOL visible = enabled && KFNIsActuallyLocked() && host.window != nil;
-
+static void KFNRefresh(UIViewController *vc) {
+    if (!vc||!vc.isViewLoaded) return;
+    UIView *host=vc.view;
+    KFNReferenceLockView *view=objc_getAssociatedObject(host,KFNOverlayKey);
+    BOOL enabled=KFNFlag(CFSTR("lockThemeEnabled"),NO);
+    BOOL visible=enabled&&host.window!=nil&&(KFNLocked()||KFNTransitioningOut);
     if (!visible) {
-        if (overlay) {
-            [overlay removeFromSuperview];
-            objc_setAssociatedObject(host,KFNLockKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
+        if (view) { [view removeFromSuperview]; objc_setAssociatedObject(host,KFNOverlayKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
         return;
     }
-    if (!overlay) {
-        overlay = [[KFNBlueLockOverlay alloc] initWithFrame:host.bounds];
-        objc_setAssociatedObject(host,KFNLockKey,overlay,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [host addSubview:overlay];
+    if (!view) {
+        view=[[KFNReferenceLockView alloc] initWithFrame:host.bounds];
+        objc_setAssociatedObject(host,KFNOverlayKey,view,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [host addSubview:view];
+        [view reloadReference];
     }
-    overlay.frame = host.bounds;
-    [overlay reloadAppearance];
-    // Put the visual overlay above stock widgets without stealing touch events.
-    [host bringSubviewToFront:overlay];
+    if (!CGRectEqualToRect(view.frame,host.bounds)) view.frame=host.bounds;
+    [host bringSubviewToFront:view];
 }
-
-static void KFNLockPrefsChanged(CFNotificationCenterRef center, void *observer,
-                                CFStringRef name, const void *object,
-                                CFDictionaryRef userInfo) {
+static void KFNPrefsChanged(CFNotificationCenterRef center, void *observer, CFStringRef name,
+                            const void *object, CFDictionaryRef userInfo) {
+    CFPreferencesAppSynchronize(KFNDomain);
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (KFNActiveCoverSheet) KFNRefreshLockScreen(KFNActiveCoverSheet);
+        if (KFNCoverSheet) {
+            KFNRefresh(KFNCoverSheet);
+            KFNReferenceLockView *overlay=objc_getAssociatedObject(KFNCoverSheet.view,KFNOverlayKey);
+            [overlay reloadReference];
+        }
     });
 }
-
-%group KFNBlueLockGroup
+%group KFNBlueReferenceGroup
 %hook CSCoverSheetViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    KFNActiveCoverSheet = (UIViewController *)self;
-    KFNRefreshLockScreen((UIViewController *)self);
+    KFNCoverSheet=(UIViewController *)self;
+    KFNTransitioningOut=NO;
+    KFNRefresh((UIViewController *)self);
 }
 - (void)viewDidLayoutSubviews {
     %orig;
-    if (KFNActiveCoverSheet == (UIViewController *)self) {
-        KFNRefreshLockScreen((UIViewController *)self);
-    }
+    if (KFNCoverSheet==(UIViewController *)self) KFNRefresh((UIViewController *)self);
 }
 - (void)viewWillDisappear:(BOOL)animated {
-    UIView *host = ((UIViewController *)self).view;
-    KFNBlueLockOverlay *overlay = objc_getAssociatedObject(host,KFNLockKey);
-    [overlay removeFromSuperview];
-    objc_setAssociatedObject(host,KFNLockKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (KFNActiveCoverSheet == (UIViewController *)self) KFNActiveCoverSheet = nil;
+    // Keep the clock during an interactive upward swipe.
+    KFNTransitioningOut=YES;
     %orig;
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig;
+    // Remove after the cover sheet really disappeared.
+    KFNTransitioningOut=NO;
+    UIView *host=((UIViewController *)self).view;
+    KFNReferenceLockView *view=objc_getAssociatedObject(host,KFNOverlayKey);
+    [view removeFromSuperview];
+    objc_setAssociatedObject(host,KFNOverlayKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (KFNCoverSheet==(UIViewController *)self) KFNCoverSheet=nil;
 }
 %end
 %end
-
 %ctor {
     @autoreleasepool {
         if (![[[NSBundle mainBundle] bundleIdentifier] isEqualToString:@"com.apple.springboard"]) return;
         if (!NSClassFromString(@"CSCoverSheetViewController")) return;
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
-                                        NULL,KFNLockPrefsChanged,KFNLockChanged,
-                                        NULL,CFNotificationSuspensionBehaviorDeliverImmediately);
-        %init(KFNBlueLockGroup);
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),NULL,
+            KFNPrefsChanged,KFNChanged,NULL,CFNotificationSuspensionBehaviorDeliverImmediately);
+        %init(KFNBlueReferenceGroup);
     }
 }

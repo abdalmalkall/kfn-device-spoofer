@@ -1,6 +1,8 @@
 #import <Preferences/PSListController.h>
 #import <Preferences/PSSpecifier.h>
 #import <UIKit/UIKit.h>
+#import <PhotosUI/PhotosUI.h>
+#import <math.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <spawn.h>
 
@@ -29,19 +31,110 @@ static void KFNSave(CFStringRef key, NSString *value) {
         NULL, NULL, YES);
 }
 
-@interface I26RootListController : PSListController
+// KFN_BACKGROUND_PICKER_142: photo and color picker for the cosmetic lock screen.
+static NSString *const KFNLockWallpaperPath = @"/var/mobile/Library/Preferences/com.roboa.ios26spoofer-lockscreen.jpg";
+static void KFNSetBackgroundMode(NSString *mode) { KFNSave(CFSTR("lockBackgroundMode"), mode); }
+
+@interface I26RootListController : PSListController <PHPickerViewControllerDelegate, UIColorPickerViewControllerDelegate>
 @end
+
+// KFN_ARABIC_UI_143: bilingual Settings UI. Defaults to Arabic.
+static BOOL KFNArabicUI(void) {
+    CFPreferencesAppSynchronize(kDomain);
+    CFTypeRef value=CFPreferencesCopyAppValue(CFSTR("lockArabicUI"),kDomain);
+    if (!value) return YES;
+    BOOL enabled=CFGetTypeID(value)==CFBooleanGetTypeID() ?
+        CFBooleanGetValue((CFBooleanRef)value) : YES;
+    CFRelease(value);
+    return enabled;
+}
+static NSString *KFNArabicFooter(NSString *value) {
+    if (!KFNArabicUI() || !value) return value;
+    NSDictionary *t=@{
+      @"Visual-only customization in Settings. Apps and system information stay unchanged.":@"تغييرات شكلية فقط داخل الإعدادات. التطبيقات والنظام الحقيقي لا يتغيران.",
+      @"Tap an item to enter any label from this iPhone. Defaults: 26.0 and iPhone 18 Pro Max.":@"اضغط على الخيار لتعديله. القيم الافتراضية: iOS 26.0 و iPhone 18 Pro Max.",
+      @"Apply / Respring refreshes Settings. Your actual iOS version and hardware model never change.":@"تطبيق التغييرات يعيد تشغيل الواجهة، ولا يغير إصدار النظام الحقيقي أو نوع الجهاز.",
+      @"Reference-inspired blue clock. Visual overlay only; does not replace Face ID, passcode, lock gestures or the original camera/flashlight actions. Notifications behind the overlay may be covered.":@"ساعة زرقاء تشبه الصورة المرجعية. القفل والرمز والكاميرا والمصباح ما زالت تحت تحكم iOS. قد تختفي الإشعارات خلف التصميم.",
+      @"Edit the three task lines or the battery label here. Use Apply / Respring above to refresh SpringBoard if necessary.":@"عدل المهام الثلاث ووصف البطارية. اضغط تطبيق إذا لم تظهر التغييرات.",
+      @"Tall cyan outlined digits and full-screen blue lighting. Adjust the values on your iPhone to match the reference after testing. Typical iPhone X values: top 135, height 318, bottom offset 205.":@"أرقام طويلة بلون سماوي. على iPhone X جرب موضع الساعة 135 وارتفاعها 318 وموضع التفاصيل 205.",
+      @"Choose a photo or a custom solid color; use Blue Gradient to restore the reference background. Passcode, Face ID and native gestures are unchanged.":@"اختر صورة أو لونا من عندك، أو ارجع للتدرج الأزرق. فتح القفل الأصلي لا يتغير."
+    };
+    return t[value] ?: value;
+}
+static NSString *KFNArabicLabel(NSString *name) {
+    if (!KFNArabicUI() || !name) return name;
+    NSDictionary *translations=@{
+      @"Enable display changes":@"تفعيل تعديل معلومات الجهاز",
+      @"Arabic interface":@"الواجهة باللغة العربية",
+      @"Edit displayed values":@"تعديل معلومات الجهاز الظاهرة",
+      @"Edit iOS Version":@"تعديل إصدار iOS الظاهر",
+      @"Edit Device Model":@"تعديل اسم موديل الآيفون",
+      @"Restore default values":@"استعادة القيم الافتراضية",
+      @"Apply":@"تطبيق التغييرات",
+      @"Apply / Respring":@"تطبيق وإعادة تشغيل الواجهة",
+      @"KFN Blue Lock Screen":@"ساعة شاشة القفل KFN",
+      @"Enable blue Lock Screen":@"تفعيل شاشة القفل المخصصة",
+      @"24-hour clock":@"الساعة بنظام 24 ساعة",
+      @"Show battery":@"إظهار البطارية",
+      @"Show three tasks":@"إظهار ثلاث مهام",
+      @"Lock Screen details":@"تفاصيل شاشة القفل",
+      @"Edit first task":@"تعديل المهمة الأولى",
+      @"Edit second task":@"تعديل المهمة الثانية",
+      @"Edit third task":@"تعديل المهمة الثالثة",
+      @"Edit battery caption":@"تعديل وصف البطارية",
+      @"Reference photo layout":@"تنسيق الساعة مثل الصورة",
+      @"Clock top (points)":@"موضع الساعة من الأعلى",
+      @"Clock height (points)":@"ارتفاع الساعة",
+      @"Bottom info position":@"موضع المعلومات السفلية",
+      @"Lock Screen background":@"خلفية شاشة القفل",
+      @"Choose photo from library":@"اختيار صورة من المعرض",
+      @"Choose solid color":@"اختيار لون للخلفية",
+      @"Use original blue gradient":@"استعادة الخلفية الزرقاء",
+      @"Displayed iOS Version":@"رقم إصدار iOS الظاهر",
+      @"Displayed Device Model":@"موديل الجهاز الظاهر",
+      @"First task":@"المهمة الأولى",
+      @"Second task":@"المهمة الثانية",
+      @"Third task":@"المهمة الثالثة",
+      @"Battery caption":@"وصف البطارية",
+      @"Photo not saved":@"تعذر حفظ الصورة",
+      @"Invalid value":@"قيمة غير صحيحة",
+      @"Defaults restored":@"تمت استعادة الإعدادات",
+      @"Apply changes":@"تطبيق التغييرات",
+      @"Cancel":@"إلغاء",
+      @"Save":@"حفظ",
+      @"OK":@"موافق",
+      @"Use 1 to 100 characters.":@"أدخل نصا من حرف واحد إلى 100 حرف.",
+    };
+    return translations[name] ?: name;
+}
 
 @implementation I26RootListController
 - (NSArray *)specifiers {
     if (!_specifiers) {
         _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+        if (KFNArabicUI()) {
+            for (PSSpecifier *specifier in _specifiers) {
+                NSString *name=specifier.name;
+                NSString *translated=KFNArabicLabel(name);
+                if (translated && ![translated isEqualToString:name]) [specifier setName:translated];
+                NSString *footer=[specifier propertyForKey:@"footerText"];
+                NSString *localizedFooter=KFNArabicFooter(footer);
+                if (localizedFooter && ![localizedFooter isEqualToString:footer])
+                    [specifier setProperty:localizedFooter forKey:@"footerText"];
+            }
+        }
     }
     return _specifiers;
 }
 
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier {
     [super setPreferenceValue:value specifier:specifier];
+    if ([[specifier propertyForKey:@"key"] isEqual:@"lockArabicUI"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_specifiers=nil;
+            [self reloadSpecifiers];
+        });
+    }
     CFPreferencesAppSynchronize(kDomain);
     CFNotificationCenterPostNotification(
         CFNotificationCenterGetDarwinNotifyCenter(), kNotification,
@@ -53,8 +146,8 @@ static void KFNSave(CFStringRef key, NSString *value) {
             defaultText:(NSString *)defaultText {
     NSString *current = KFNGet(key, defaultText);
     UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:title
-                        message:@"Display only in Settings > General > About."
+        alertControllerWithTitle:KFNArabicLabel(title)
+                        message:KFNArabicUI()?@"هذه تغييرات شكلية فقط ولا تغير النظام الحقيقي.":@"Changes are cosmetic only."
                  preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.text = current;
@@ -62,9 +155,9 @@ static void KFNSave(CFStringRef key, NSString *value) {
         field.autocorrectionType = UITextAutocorrectionTypeNo;
         field.autocapitalizationType = UITextAutocapitalizationTypeNone;
     }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel"
+    [alert addAction:[UIAlertAction actionWithTitle:KFNArabicLabel(@"Cancel")
         style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Save"
+    [alert addAction:[UIAlertAction actionWithTitle:KFNArabicLabel(@"Save")
         style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
             UITextField *field = alert.textFields.firstObject;
             NSString *value = [field.text stringByTrimmingCharactersInSet:
@@ -73,10 +166,10 @@ static void KFNSave(CFStringRef key, NSString *value) {
                 KFNSave(key, value);
             } else {
                 UIAlertController *error = [UIAlertController
-                    alertControllerWithTitle:@"Invalid value"
-                                    message:@"Use 1 to 100 characters."
+                    alertControllerWithTitle:KFNArabicLabel(@"Invalid value")
+                                    message:KFNArabicLabel(@"Use 1 to 100 characters.")
                              preferredStyle:UIAlertControllerStyleAlert];
-                [error addAction:[UIAlertAction actionWithTitle:@"OK"
+                [error addAction:[UIAlertAction actionWithTitle:KFNArabicLabel(@"OK")
                     style:UIAlertActionStyleDefault handler:nil]];
                 [self presentViewController:error animated:YES completion:nil];
             }
@@ -98,10 +191,10 @@ static void KFNSave(CFStringRef key, NSString *value) {
     KFNSave(CFSTR("displayVersion"), @"26.0");
     KFNSave(CFSTR("displayModel"), @"iPhone 18 Pro Max");
     UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:@"Defaults restored"
+        alertControllerWithTitle:KFNArabicLabel(@"Defaults restored")
                         message:@"iOS 26.0 / iPhone 18 Pro Max"
                  preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+    [alert addAction:[UIAlertAction actionWithTitle:KFNArabicLabel(@"OK")
         style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -121,10 +214,10 @@ static void KFNSave(CFStringRef key, NSString *value) {
         if (status == 0) return;
     }
     UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:@"Apply changes"
+        alertControllerWithTitle:KFNArabicLabel(@"Apply changes")
                         message:@"Close and reopen Settings to see updates."
                  preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+    [alert addAction:[UIAlertAction actionWithTitle:KFNArabicLabel(@"OK")
         style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -132,18 +225,95 @@ static void KFNSave(CFStringRef key, NSString *value) {
 // Editable blue Lock Screen items (stored in the same CFPreferences domain).
 - (void)editLockTask1 {
     [self editValueForKey:CFSTR("lockTask1") title:@"First task"
-              defaultText:@"Prepare for review"];
+              defaultText:KFNArabicUI()?@"تحضير للمراجعة":@"Prepare for review"];
 }
 - (void)editLockTask2 {
     [self editValueForKey:CFSTR("lockTask2") title:@"Second task"
-              defaultText:@"Finish my design"];
+              defaultText:KFNArabicUI()?@"إنهاء التصميم":@"Finish my design"];
 }
 - (void)editLockTask3 {
     [self editValueForKey:CFSTR("lockTask3") title:@"Third task"
-              defaultText:@"Prepare concept"];
+              defaultText:KFNArabicUI()?@"تحضير الفكرة":@"Prepare concept"];
 }
 - (void)editLockBatteryLabel {
     [self editValueForKey:CFSTR("lockBatteryLabel") title:@"Battery caption"
-              defaultText:@"iPhone battery"];
+              defaultText:KFNArabicUI()?@"بطارية الآيفون":@"WH-1000XM5"];
 }
+
+// KFN reference layout alignment; strings are parsed and clamped in SpringBoard.
+- (void)editLockClockTop {
+    [self editValueForKey:CFSTR("lockClockTop") title:@"Clock top (points)" defaultText:@"135"];
+}
+- (void)editLockClockHeight {
+    [self editValueForKey:CFSTR("lockClockHeight") title:@"Clock height (points)" defaultText:@"318"];
+}
+- (void)editLockPanelOffset {
+    [self editValueForKey:CFSTR("lockPanelOffset") title:@"Panel from bottom (points)" defaultText:@"205"];
+}
+
+- (void)chooseLockPhoto {
+    if (@available(iOS 14.0, *)) {
+        PHPickerConfiguration *configuration=[[PHPickerConfiguration alloc] init];
+        configuration.filter=[PHPickerFilter imagesFilter];
+        configuration.selectionLimit=1;
+        PHPickerViewController *picker=[[PHPickerViewController alloc] initWithConfiguration:configuration];
+        picker.delegate=self;
+        [self presentViewController:picker animated:YES completion:nil];
+    }
+}
+- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    if (results.count==0) return;
+    NSItemProvider *provider=results.firstObject.itemProvider;
+    if (![provider canLoadObjectOfClass:[UIImage class]]) return;
+    [provider loadObjectOfClass:[UIImage class] completionHandler:^(id<NSItemProviderReading> object, NSError *error) {
+        if (error || ![object isKindOfClass:[UIImage class]]) return;
+        UIImage *img=(UIImage *)object;
+        // Downsample chosen image to a safe size for iPhone X SpringBoard memory use.
+        CGFloat factor=MIN(1.0, 1600.0/MAX(img.size.width,img.size.height));
+        CGSize size=CGSizeMake(MAX(1,round(img.size.width*factor)),MAX(1,round(img.size.height*factor)));
+        UIGraphicsBeginImageContextWithOptions(size, YES, 1.0);
+        [img drawInRect:CGRectMake(0,0,size.width,size.height)];
+        UIImage *scaled=UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        NSData *jpeg=UIImageJPEGRepresentation(scaled,0.85);
+        if (!jpeg) return;
+        BOOL saved=[jpeg writeToFile:KFNLockWallpaperPath options:NSDataWritingAtomic error:NULL];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (saved) KFNSetBackgroundMode(@"photo");
+            else {
+                UIAlertController *alert=[UIAlertController alertControllerWithTitle:KFNArabicLabel(@"Photo not saved")
+                    message:KFNArabicUI()?@"تعذر حفظ الصورة. تأكد من صلاحيات الملفات.":@"Cannot write wallpaper file in mobile Preferences folder."
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [alert addAction:[UIAlertAction actionWithTitle:KFNArabicLabel(@"OK") style:UIAlertActionStyleDefault handler:nil]];
+                [self presentViewController:alert animated:YES completion:nil];
+            }
+        });
+    }];
+}
+- (void)chooseLockColor {
+    if (@available(iOS 14.0, *)) {
+        UIColorPickerViewController *picker=[UIColorPickerViewController new];
+        picker.delegate=self;
+        picker.supportsAlpha=NO;
+        NSString *hex=KFNGet(CFSTR("lockBackgroundHex"),@"#081B54");
+        unsigned int color=0;
+        NSScanner *scanner=[NSScanner scannerWithString:[hex stringByReplacingOccurrencesOfString:@"#" withString:@""]];
+        if ([scanner scanHexInt:&color]) picker.selectedColor=[UIColor colorWithRed:((color>>16)&255)/255.0
+            green:((color>>8)&255)/255.0 blue:(color&255)/255.0 alpha:1];
+        [self presentViewController:picker animated:YES completion:nil];
+    }
+}
+- (void)colorPickerViewControllerDidSelectColor:(UIColorPickerViewController *)viewController {
+    CGFloat r=0,g=0,b=0,a=1;
+    UIColor *color=viewController.selectedColor;
+    if (![color getRed:&r green:&g blue:&b alpha:&a]) return;
+    NSString *hex=[NSString stringWithFormat:@"#%02X%02X%02X",(unsigned)round(r*255),(unsigned)round(g*255),(unsigned)round(b*255)];
+    KFNSave(CFSTR("lockBackgroundHex"),hex);
+    KFNSetBackgroundMode(@"solid");
+}
+- (void)useBlueGradient {
+    KFNSetBackgroundMode(@"gradient");
+}
+
 @end
