@@ -163,6 +163,95 @@ static UIColor *KFNHexBackground(NSString *hex) {
                             blue:(rgb&255)/255.0 alpha:1];
 }
 
+
+/* KFN_CIRCULAR_BATTERY_150B2
+ * Rounded battery indicator: white without charger, green + bolt while
+ * charging, with the actual charge percentage in both states.
+ * View only, never changes native battery APIs or lock authentication.
+ */
+@interface KFNCircularBatteryView : UIView
+@property(nonatomic,strong) CAShapeLayer *ringTrack;
+@property(nonatomic,strong) CAShapeLayer *ringProgress;
+@property(nonatomic,strong) UILabel *percentLabel;
+@property(nonatomic,strong) UIImageView *lightning;
+- (void)refreshLevel:(float)level charging:(BOOL)charging;
+@end
+
+@implementation KFNCircularBatteryView
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self=[super initWithFrame:frame])) {
+        self.backgroundColor=[UIColor clearColor];
+        self.opaque=NO;
+        self.userInteractionEnabled=NO;
+
+        _ringTrack=[CAShapeLayer layer];
+        _ringTrack.fillColor=[UIColor clearColor].CGColor;
+        _ringTrack.strokeColor=[UIColor colorWithWhite:1 alpha:.25].CGColor;
+        _ringTrack.lineWidth=4.4;
+        _ringTrack.lineCap=kCALineCapRound;
+        [self.layer addSublayer:_ringTrack];
+
+        _ringProgress=[CAShapeLayer layer];
+        _ringProgress.fillColor=[UIColor clearColor].CGColor;
+        _ringProgress.strokeColor=[UIColor whiteColor].CGColor;
+        _ringProgress.lineWidth=4.4;
+        _ringProgress.lineCap=kCALineCapRound;
+        _ringProgress.shadowColor=[UIColor greenColor].CGColor;
+        _ringProgress.shadowOffset=CGSizeZero;
+        [self.layer addSublayer:_ringProgress];
+
+        _percentLabel=[[UILabel alloc] initWithFrame:CGRectZero];
+        _percentLabel.textColor=[UIColor whiteColor];
+        _percentLabel.font=[UIFont monospacedDigitSystemFontOfSize:14
+                                                             weight:UIFontWeightSemibold];
+        _percentLabel.textAlignment=NSTextAlignmentCenter;
+        _percentLabel.adjustsFontSizeToFitWidth=YES;
+        _percentLabel.minimumScaleFactor=.65;
+        [self addSubview:_percentLabel];
+
+        UIImage *bolt=[UIImage systemImageNamed:@"bolt.fill"];
+        _lightning=[[UIImageView alloc] initWithImage:bolt];
+        _lightning.contentMode=UIViewContentModeScaleAspectFit;
+        _lightning.tintColor=[UIColor greenColor];
+        _lightning.hidden=YES;
+        [self addSubview:_lightning];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat size=MIN(CGRectGetWidth(self.bounds),CGRectGetHeight(self.bounds));
+    if (size<12) return;
+    CGPoint center=CGPointMake(CGRectGetMidX(self.bounds),CGRectGetMidY(self.bounds));
+    CGFloat radius=size*.5-4.6;
+    UIBezierPath *circle=[UIBezierPath bezierPathWithArcCenter:center radius:radius
+                   startAngle:-M_PI_2 endAngle:(3*M_PI_2) clockwise:YES];
+    self.ringTrack.frame=self.bounds;
+    self.ringProgress.frame=self.bounds;
+    self.ringTrack.path=circle.CGPath;
+    self.ringProgress.path=circle.CGPath;
+    self.percentLabel.frame=CGRectMake(5,self.lightning.hidden ? (size-19)*.5 : size*.43,
+                                       size-10,20);
+    self.lightning.frame=CGRectMake((size-16)*.5, size*.18,16,15);
+}
+- (void)refreshLevel:(float)level charging:(BOOL)charging {
+    UIColor *color=charging ?
+         [UIColor colorWithRed:.12 green:1 blue:.30 alpha:1] : [UIColor whiteColor];
+    CGFloat fraction=(level<0) ? 0 : MIN(1,MAX(0,level));
+    self.ringProgress.strokeEnd=fraction;
+    self.ringProgress.strokeColor=color.CGColor;
+    self.ringProgress.shadowColor=color.CGColor;
+    self.ringProgress.shadowOpacity=charging ? .85 : .12;
+    self.ringProgress.shadowRadius=charging ? 9 : 2;
+    self.percentLabel.textColor=color;
+    self.percentLabel.text=(level<0) ? @"--%" :
+            [NSString stringWithFormat:@"%.0f%%",roundf(level*100.0f)];
+    self.lightning.tintColor=color;
+    self.lightning.hidden=!charging;
+    [self setNeedsLayout];
+}
+@end
+
 @interface KFNReferenceLockView : UIView
 @property(nonatomic,strong) CALayer *wallpaper;
 @property(nonatomic,strong) CAGradientLayer *base;
@@ -174,6 +263,7 @@ static UIColor *KFNHexBackground(NSString *hex) {
 @property(nonatomic,strong) UILabel *tallClock;
 @property(nonatomic,strong) UIImageView *topLockIcon;
 @property(nonatomic,strong) UILabel *date;
+@property(nonatomic,strong) KFNCircularBatteryView *circularBattery;
 @property(nonatomic,strong) UILabel *battery;
 @property(nonatomic,strong) UILabel *batteryCaption;
 @property(nonatomic,strong) UIView *batteryBar;
@@ -312,7 +402,16 @@ static UIColor *KFNHexBackground(NSString *hex) {
         self.wallpaper.contentsGravity=kCAGravityResizeAspectFill;
         self.wallpaper.masksToBounds=YES;
         [self.layer insertSublayer:self.wallpaper above:self.faintLines];
+        // Draw above the wallpaper and keep the native lock controls untouched.
+        self.circularBattery=[[KFNCircularBatteryView alloc] initWithFrame:CGRectZero];
+        [self addSubview:self.circularBattery];
         [UIDevice currentDevice].batteryMonitoringEnabled=YES;
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                    selector:@selector(kfnBatteryDidChange:)
+                    name:UIDeviceBatteryStateDidChangeNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                    selector:@selector(kfnBatteryDidChange:)
+                    name:UIDeviceBatteryLevelDidChangeNotification object:nil];
         [self reloadReference];
         self.updateTimer=[NSTimer scheduledTimerWithTimeInterval:10 target:self selector:@selector(updateLive)
                                                        userInfo:nil repeats:YES];
@@ -322,6 +421,18 @@ static UIColor *KFNHexBackground(NSString *hex) {
 - (void)willMoveToSuperview:(UIView *)newSuperview {
     if (!newSuperview) { [self.updateTimer invalidate]; self.updateTimer=nil; }
     [super willMoveToSuperview:newSuperview];
+}
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self.updateTimer invalidate];
+}
+- (void)kfnBatteryDidChange:(NSNotification *)notification {
+    if ([NSThread isMainThread]) {
+        [self updateLive];
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self updateLive]; });
+    }
+    (void)notification;
 }
 - (void)reloadBackground {
     NSString *mode=KFNValue(CFSTR("lockBackgroundMode"), @"gradient");
@@ -364,6 +475,7 @@ static UIColor *KFNHexBackground(NSString *hex) {
     BOOL showBattery=KFNFlag(CFSTR("lockBattery"),YES) && !tall;
     BOOL showTasks=KFNFlag(CFSTR("lockTasks"),YES) && !tall;
     self.digits.hidden=tall;
+    self.circularBattery.hidden=!KFNFlag(CFSTR("lockCircularBattery"),YES);
     self.tallClock.hidden=!tall;
     self.topLockIcon.hidden=!tall;
     // Retain native shortcut positions and touch targets in both styles.
@@ -400,7 +512,11 @@ static UIColor *KFNHexBackground(NSString *hex) {
         self.currentTime=time;
         [self setNeedsLayout];
     }
-    float charge=[UIDevice currentDevice].batteryLevel;
+    UIDevice *device=[UIDevice currentDevice];
+    float charge=device.batteryLevel;
+    BOOL charging=(device.batteryState==UIDeviceBatteryStateCharging ||
+                   device.batteryState==UIDeviceBatteryStateFull);
+    [self.circularBattery refreshLevel:charge charging:charging];
     self.battery.text=(charge>=0)?[NSString stringWithFormat:@"◉  %.0f%%",charge*100.0f]:@"◉  --%";
     self.batteryCaption.text=KFNValue(CFSTR("lockBatteryLabel"),KFNFlag(CFSTR("lockArabicUI"),YES)?@"بطارية الآيفون":@"WH-1000XM5");
     NSString *displayTime=self.currentTime ?: @"6:11";
@@ -438,6 +554,9 @@ static UIColor *KFNHexBackground(NSString *hex) {
     self.faintLines.path=streaks.CGPath;
     CGFloat yDate=tall ? MAX(self.safeAreaInsets.top+42,99) : MAX(self.safeAreaInsets.top+28,87);
     self.date.frame=CGRectMake(20,yDate,w-40,tall?32:23);
+    // iPhone X: stay just below the notch/status area, away from centered date.
+    self.circularBattery.frame=CGRectMake(16, MAX(51,self.safeAreaInsets.top+7),
+                                         56,56);
     if (tall) {
         CGFloat top=MAX(yDate+54,h*.185);
         CGFloat clockHeight=MIN(h*.515,h-top-157);
