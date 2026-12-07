@@ -167,7 +167,6 @@ static CGFloat KFNBatteryCircleSize(void) {
  * window, so charging rebuilds cannot remove it.
  */
 static KFNNativeBatteryCircle *KFNActiveBatteryRing;
-static __weak UIWindow *KFNActiveBatteryWindow;
 static NSHashTable *KFNHiddenBatteryViews;
 
 static BOOL KFNIsActualStatusBarBattery(UIView *battery,UIWindow **windowOut) {
@@ -207,14 +206,17 @@ static BOOL KFNStatusBatteryRect(UIView *battery,UIWindow *window,CGRect *frame)
     return YES;
 }
 static UIView *KFNOriginalBatteryContainer(UIView *battery) {
-    // Hiding _UIBatteryView alone leaves native white percentage text in
-    // some configurations. Hide its battery-specific parent as a unit.
-    Class batteryItemClass=NSClassFromString(@"UIStatusBarBatteryItemView");
-    if (batteryItemClass) {
-        for (UIView *view=battery.superview;view;view=view.superview) {
-            if ([view isKindOfClass:batteryItemClass]) return view;
-            if ([view isKindOfClass:[UIWindow class]]) break;
-        }
+    // Apple's status-bar battery parent can be private subclasses with
+    // different names. Hide the battery-only wrapper including its text,
+    // but never the shared container that holds Wi-Fi or cellular icons.
+    for (UIView *view=battery.superview;view;view=view.superview) {
+        NSString *name=NSStringFromClass([view class]);
+        BOOL hasStatus=[name rangeOfString:@"StatusBar"
+                      options:NSCaseInsensitiveSearch].location!=NSNotFound;
+        BOOL hasBattery=[name rangeOfString:@"Battery"
+                      options:NSCaseInsensitiveSearch].location!=NSNotFound;
+        if (hasStatus && hasBattery) return view;
+        if ([view isKindOfClass:[UIWindow class]]) break;
     }
     return battery;
 }
@@ -251,7 +253,13 @@ static void KFNRefreshBattery(UIView *battery) {
     }
     if (!eligible) return;
     CGRect original;
-    if (!KFNStatusBatteryRect(battery,window,&original)) return;
+    if (!KFNStatusBatteryRect(battery,window,&original)) {
+        // During a transient layout, keep the last good ring and ensure
+        // the original icon does not flash back underneath it.
+        if (KFNIsReplacementVisibleForWindow(window))
+            KFNRememberAndHideNative(KFNOriginalBatteryContainer(battery));
+        return;
+    }
     if (!KFNActiveBatteryRing)
         KFNActiveBatteryRing=[[KFNNativeBatteryCircle alloc]
                                       initWithFrame:CGRectMake(0,0,22,22)];
@@ -264,7 +272,6 @@ static void KFNRefreshBattery(UIView *battery) {
     if (KFNActiveBatteryRing.superview!=window) {
         [KFNActiveBatteryRing removeFromSuperview];
         [window addSubview:KFNActiveBatteryRing];
-        KFNActiveBatteryWindow=window;
     }
     if (!CGRectEqualToRect(KFNActiveBatteryRing.frame,wanted))
         KFNActiveBatteryRing.frame=wanted;
@@ -278,7 +285,6 @@ static void KFNRefreshAllBatteries(void) {
     if (!KFNBatteryNativeEnabled()) {
         [KFNActiveBatteryRing removeFromSuperview];
         KFNActiveBatteryRing=nil;
-        KFNActiveBatteryWindow=nil;
         for (UIView *v in [KFNHiddenBatteryViews allObjects])
             KFNRestoreHiddenNative(v);
         [KFNHiddenBatteryViews removeAllObjects];
