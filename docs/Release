@@ -2,16 +2,16 @@ Origin: KFN Device Spoofer
 Label: KFN Device Spoofer
 Suite: stable
 Codename: ios
-Version: 1.5.0~beta7
+Version: 1.5.0~beta9
 Architectures: iphoneos-arm64
 Components: main
 Description: KFN device labels and Arabic customizable Lock Screen for rootless iOS
-Date: Mon, 07 Dec 2026 13:52:59 +0000
+Date: Mon, 07 Dec 2026 14:07:58 +0000
 MD5Sum:
- 1badbb3f2f65203156df228ce26758f1             6381 Packages
- c7e6813e20ae183022d81c508817e3d0             1580 Packages.gz
- a364d99707171523186f0240b5e14057             1795 Packages.bz2
+ 6834ff20a81d11cbddedbd12d58a28ec             7080 Packages
+ d25fedb29fd0c5a2d06bbb63643721ff             1714 Packages.gz
+ f2340c94cd074bdcff08d2ecaf157d74             1930 Packages.bz2
 SHA256:
- 78dc92980d0ade0662902ed77bf0be223c002bab759540cf7e727672d24d70d8             6381 Packages
- cc898b3141473e748da7f1219892818e66160eab2adb91fb8d478e7ddc099b88             1580 Packages.gz
- 0bd9fe0d3a68b2a9bd39bc8e12184fc7db72683d5292262a29be8fe10f2495af             1795 Packages.bz2
+ e78869693e227f98795ba8a6c8e20e54cdb32a453218940c3286c27873031796             7080 Packages
+ 72682e52507d7717e331794825287aea4106e8861cd86afc42efeda5ba56f784             1714 Packages.gz
+ ac867d668c189ec34b1f7244fb82279ce83916d1b16a293619c556e886560897             1930 Packages.bz2
