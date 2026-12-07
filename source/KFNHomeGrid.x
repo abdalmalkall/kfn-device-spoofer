@@ -168,7 +168,7 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
     if (!eligible) return;
 
     NSMutableArray<UIView *> *icons = [NSMutableArray array];
-    KFNGridCollect(list,list,icons,5);
+    KFNGridCollect(list,icons,5);
     if (!icons.count) return;
     NSMutableArray<NSValue *> *slots = [NSMutableArray array];
 
