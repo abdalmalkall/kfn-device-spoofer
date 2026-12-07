@@ -4,6 +4,8 @@
 <dict>
 <key>items</key>
 <array>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>ترتيب الأيقونات</string><key>footerText</key><string>تجريبي على iOS 16. فعّل الخيار واعمل Respring. ادخل وضع تعديل الشاشة الرئيسية واسحب بإصبعين إلى خانة فاضية. ما بيكتب على ترتيب iOS الأصلي. جرّبه على صفحة بدون ودجات.</string></dict>
+    <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>ترك فراغات بين الأيقونات</string><key>key</key><string>kfnHomeGridEnabled</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><false/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>
     <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>General</string><key>footerText</key><string>Choose the settings language and apply changes.</string></dict>
     <dict>
     			<key>cell</key>
