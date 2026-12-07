@@ -2,13 +2,7 @@ name: Build and publish KFN Device Spoofer
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "source/**"
-      - "scripts/update_apt.py"
-      - ".github/workflows/kfn-build-publish.yml"
-  pull_request:
-    branches: [main]
+    branches: [main, kfn-battery-statusbar]
     paths:
       - "source/**"
       - "scripts/update_apt.py"
@@ -31,7 +25,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          persist-credentials: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          persist-credentials: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Theos and SDKs
         uses: waruhachi/theos-action@v2.4.6
@@ -56,59 +50,8 @@ jobs:
           test "$(dpkg-deb -f "$package" Version)" = "$expected"
           test "$(dpkg-deb -f "$package" Architecture)" = "iphoneos-arm64"
           files=$(dpkg-deb -c "$package")
-          grep -q '/iOS26Spoofer\.dylib
-          cp "$package" docs/debs/
-
-      - name: Regenerate valid APT indexes
-        run: python3 scripts/update_apt.py
-
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: KFN-Device-Spoofer-rootless
-          path: source/packages/*.deb
-
-      - name: Publish only if build and indexes succeeded
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release docs/debs
-          if ! git diff --cached --quiet; then
-            git commit -m "Publish compiled KFN package to Sileo and Zebra"
-            git fetch origin main
-            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
-            git push origin HEAD:main
-          fi
- <<<"$files"
-          grep -q '/iOS26Spoofer\.plist
-          cp "$package" docs/debs/
-
-      - name: Regenerate valid APT indexes
-        run: python3 scripts/update_apt.py
-
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: KFN-Device-Spoofer-rootless
-          path: source/packages/*.deb
-
-      - name: Publish only if build and indexes succeeded
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release docs/debs
-          if ! git diff --cached --quiet; then
-            git commit -m "Publish compiled KFN package to Sileo and Zebra"
-            git fetch origin main
-            git rebase origin/main
-            git push origin HEAD:main
-          fi
- <<<"$files"
+          grep -q '/iOS26Spoofer\.dylib$' <<<"$files"
+          grep -q '/iOS26Spoofer\.plist$' <<<"$files"
           mkdir -p docs/debs
           cp "$package" docs/debs/
 
@@ -122,6 +65,7 @@ jobs:
           path: source/packages/*.deb
 
       - name: Publish only if build and indexes succeeded
+        if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -euo pipefail
@@ -131,6 +75,6 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "Publish compiled KFN package to Sileo and Zebra"
             git fetch origin main
-            git rebase origin/main
+            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
             git push origin HEAD:main
           fi
