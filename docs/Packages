@@ -95,10 +95,10 @@ Maintainer: RoboA
 Installed-Size: 272
 Depends: mobilesubstrate, preferenceloader
 Filename: debs/com.roboa.ios26spoofer_1.5.0~beta13_iphoneos-arm64.deb
-Size: 53554
-MD5sum: 014a877e549ce5e32de7190f22a9c31c
-SHA1: a16442daacf809e5f507b799e62504f8c20d46cd
-SHA256: 1c0f794c0c68eb428dcd65b510956bdc9b4b51db338be0b27465d936794920e8
+Size: 54346
+MD5sum: 5f65bda81f49feec169fb05fde4c06d5
+SHA1: 65112cae28c48182c0c6a60cc7a15506b33e875e
+SHA256: 7b6f38fd62331c6b2d357950a7777e1a11c22dd647acd2ee4f181f6fe533c7c3
 Section: Tweaks
 Description: KFN single circular battery ring, no duplicates, stable USB charge and Arabic lock screen.
 Author: RoboA
