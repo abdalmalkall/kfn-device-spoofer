@@ -7,12 +7,7 @@
 // Status-bar battery indicator for SpringBoard and UIKit apps.
 static CFStringRef const KFNBatteryDomain=CFSTR("com.roboa.ios26spoofer");
 static CFStringRef const KFNBatteryNotice=CFSTR("com.roboa.ios26spoofer/preferences.changed");
-static const void *KFNBatteryAlphaKey=&KFNBatteryAlphaKey;
-static const void *KFNBatteryLayerHiddenKey=&KFNBatteryLayerHiddenKey;
-static const void *KFNBatteryWindowRingKey=&KFNBatteryWindowRingKey;
-static NSHashTable *KFNBatteryInstances;
 static BOOL KFNBatteryPrefs(CFStringRef key,BOOL fallback) {
-    CFPreferencesAppSynchronize(KFNBatteryDomain);
     CFTypeRef value=CFPreferencesCopyAppValue(key,KFNBatteryDomain);
     if (!value) return fallback;
     BOOL state=CFGetTypeID(value)==CFBooleanGetTypeID() ?
@@ -45,7 +40,6 @@ static CGFloat KFNBatteryCircleSize(void) {
 @property(nonatomic,strong) CAShapeLayer *arc;
 @property(nonatomic,strong) UILabel *percent;
 @property(nonatomic,strong) UIImageView *bolt;
-@property(nonatomic,strong) NSTimer *timer;
 - (void)updateBattery;
 @end
 
@@ -78,23 +72,9 @@ static CGFloat KFNBatteryCircleSize(void) {
         _bolt.contentMode=UIViewContentModeScaleAspectFit;
         _bolt.hidden=YES;
         [self addSubview:_bolt];
-        [UIDevice currentDevice].batteryMonitoringEnabled=YES;
-        NSNotificationCenter *nc=[NSNotificationCenter defaultCenter];
-        [nc addObserver:self selector:@selector(updateBattery)
-                   name:UIDeviceBatteryLevelDidChangeNotification object:nil];
-        [nc addObserver:self selector:@selector(updateBattery)
-                   name:UIDeviceBatteryStateDidChangeNotification object:nil];
-        // Some iOS apps do not post events for intermediate battery updates.
-        self.timer=[NSTimer timerWithTimeInterval:30 target:self selector:@selector(updateBattery)
-                                        userInfo:nil repeats:YES];
-        [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
         [self updateBattery];
     }
     return self;
-}
-- (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-    [self.timer invalidate];
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -151,302 +131,316 @@ static CGFloat KFNBatteryCircleSize(void) {
 }
 @end
 
-// A _UIBatteryView is disposable. iOS 16 may destroy, hide, or animate
-// that view when USB charging starts. Put ONE indicator directly in the
-// containing UIWindow, which survives those transient battery-view changes.
-// This also avoids inheriting the native battery item's alpha/hidden state.
+// A ring belongs to the status-bar foreground that owns the battery slot.
+// SpringBoard and apps can each have several bars during a transition.
+static Class KFNModernGlyph, KFNLegacyGlyph, KFNModernContainer;
+static Class KFNModernForeground, KFNLegacyForeground, KFNModernBar, KFNLegacyBar;
+static const void *KFNBarKey=&KFNBarKey;
+static const void *KFNStockKey=&KFNStockKey;
+static NSHashTable<UIView *> *KFNBars;
+static BOOL KFNEnabled;
+static CGFloat KFNSize;
 
-/*
- * KFN beta12 — one battery ring per process, not one ring per UIWindow.
- * iOS 16 can use both _UIBatteryView and UIStatusBarBatteryItemView
- * simultaneously. Drawing through both paths produced two rings, one of
- * them beneath the status bar (reported on iPhone X).
- *
- * Keep _UIBatteryView as the source of truth and the ring attached to a
- * window, so charging rebuilds cannot remove it.
- */
-static KFNNativeBatteryCircle *KFNActiveBatteryRing;
-static NSHashTable *KFNHiddenBatteryViews;
+@interface KFNStockState : NSObject
+@property(nonatomic,weak) UIView *owner;
+@property(nonatomic) BOOL intendedHidden;
+@end
+@implementation KFNStockState
+@end
 
-static BOOL KFNIsActualStatusBarBattery(UIView *battery,UIWindow **windowOut) {
-    UIWindow *window=battery.window;
-    if (!window || window.hidden) return NO;
-    BOOL isStatusBar=NO;
-    // Match a status-bar ancestor, not the battery view's own class name.
-    for (UIView *view=battery.superview;view;view=view.superview) {
-        NSString *name=NSStringFromClass([view class]);
-        if ([name rangeOfString:@"StatusBar"
-                        options:NSCaseInsensitiveSearch].location!=NSNotFound) {
-            isStatusBar=YES;
-            break;
-        }
-        if (view==window) break;
-    }
-    if (windowOut) *windowOut=window;
-    return isStatusBar;
+@interface KFNBarState : NSObject
+@property(nonatomic,strong) KFNNativeBatteryCircle *ring;
+@property(nonatomic,weak) UIView *anchor;
+@property(nonatomic,strong) NSHashTable<UIView *> *suppressed;
+@property(nonatomic) BOOL refreshing;
+@end
+@implementation KFNBarState
+@end
+
+static BOOL KFNKind(UIView *view, Class cls) {
+    return cls && [view isKindOfClass:cls];
 }
-static BOOL KFNStatusBatteryRect(UIView *battery,UIWindow *window,CGRect *frame) {
-    if (!battery || !window) return NO;
-    CGRect r=[battery convertRect:battery.bounds toView:window];
-    CGFloat w=CGRectGetWidth(window.bounds);
-    CGFloat h=CGRectGetHeight(window.bounds);
-    if (!isfinite(r.origin.x)||!isfinite(r.origin.y)||
-        !isfinite(r.size.width)||!isfinite(r.size.height)) return NO;
-    if (w<120||h<16||r.size.width<9||r.size.height<8||
-        r.size.width>65||r.size.height>65) return NO;
-    CGPoint middle=CGPointMake(CGRectGetMidX(r),CGRectGetMidY(r));
-    // On iPhone X, the status bar is confined to the top edge.
-    // Reject duplicate/legacy positions below it, including y≈110.
-    CGFloat maxY=(h<=130) ? h-1 : MIN(78.0,h*.18);
-    if (middle.x<3||middle.x>w-3||middle.y<1||middle.y>maxY)
-        return NO;
-    if (frame) *frame=r;
+
+static BOOL KFNIsBarHost(UIView *view) {
+    return KFNKind(view,KFNModernForeground)||KFNKind(view,KFNLegacyForeground)||
+           KFNKind(view,KFNModernBar)||KFNKind(view,KFNLegacyBar);
+}
+
+static UIView *KFNHost(UIView *view) {
+    for (UIView *p=view.superview; p && ![p isKindOfClass:[UIWindow class]]; p=p.superview)
+        if (KFNIsBarHost(p)) return p;
+    return nil;
+}
+
+static BOOL KFNIsStockBattery(UIView *view) {
+    return KFNKind(view,KFNModernGlyph)||KFNKind(view,KFNLegacyGlyph)||
+           KFNKind(view,KFNModernContainer);
+}
+
+static BOOL KFNStockIsVisible(UIView *view, UIView *host) {
+    for (UIView *p=view; p && p!=host; p=p.superview) {
+        KFNStockState *mark=objc_getAssociatedObject(p,KFNStockKey);
+        if ((mark ? mark.intendedHidden : p.hidden) || p.alpha<=.01) return NO;
+    }
     return YES;
 }
-static UIView *KFNOriginalBatteryContainer(UIView *battery) {
-    // Apple's status-bar battery parent can be private subclasses with
-    // different names. Hide the battery-only wrapper including its text,
-    // but never the shared container that holds Wi-Fi or cellular icons.
-    for (UIView *view=battery.superview;view;view=view.superview) {
-        NSString *name=NSStringFromClass([view class]);
-        BOOL hasStatus=[name rangeOfString:@"StatusBar"
-                      options:NSCaseInsensitiveSearch].location!=NSNotFound;
-        BOOL hasBattery=[name rangeOfString:@"Battery"
-                      options:NSCaseInsensitiveSearch].location!=NSNotFound;
-        if (hasStatus && hasBattery) return view;
-        if ([view isKindOfClass:[UIWindow class]]) break;
-    }
-    return battery;
+
+static void KFNRestoreStock(UIView *view, UIView *host) {
+    KFNStockState *mark=objc_getAssociatedObject(view,KFNStockKey);
+    if (!mark || (mark.owner && mark.owner!=host)) return;
+    objc_setAssociatedObject(view,KFNStockKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    view.layer.hidden=mark.intendedHidden;
 }
-static BOOL KFNIsReplacementVisibleForWindow(UIWindow *window) {
-    return KFNActiveBatteryRing && KFNActiveBatteryRing.superview==window &&
-           !KFNActiveBatteryRing.hidden && KFNBatteryNativeEnabled();
-}
-static void KFNRememberAndHideNative(UIView *view) {
-    if (!view) return;
-    if (!KFNHiddenBatteryViews) KFNHiddenBatteryViews=[NSHashTable weakObjectsHashTable];
-    if (!objc_getAssociatedObject(view,KFNBatteryAlphaKey)) {
-        objc_setAssociatedObject(view,KFNBatteryAlphaKey,
-                                 @(view.alpha>0.01?view.alpha:1.0),
-                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+static void KFNSuppressStock(UIView *view, UIView *host, KFNBarState *state) {
+    KFNStockState *mark=objc_getAssociatedObject(view,KFNStockKey);
+    if (!mark || mark.owner!=host) {
+        BOOL hidden=mark ? mark.intendedHidden : (view.hidden || view.layer.hidden);
+        mark=[KFNStockState new];
+        mark.owner=host;
+        mark.intendedHidden=hidden;
+        objc_setAssociatedObject(view,KFNStockKey,mark,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (!objc_getAssociatedObject(view,KFNBatteryLayerHiddenKey)) {
-        objc_setAssociatedObject(view,KFNBatteryLayerHiddenKey,
-                                 @(view.layer.hidden),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    [KFNHiddenBatteryViews addObject:view];
-    if (view.alpha>0.01) view.alpha=0;
-    // UIKit can reapply a view alpha during charging/status-bar transitions.
-    // Suppress the stock view's rendering separately from its layout.
+    [state.suppressed addObject:view];
     if (!view.layer.hidden) view.layer.hidden=YES;
 }
-static void KFNRestoreHiddenNative(UIView *view) {
-    NSNumber *saved=objc_getAssociatedObject(view,KFNBatteryAlphaKey);
-    if (!saved) return;
-    // Clear the marker before setting alpha so hooks can restore it.
-    objc_setAssociatedObject(view,KFNBatteryAlphaKey,nil,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    NSNumber *layerHidden=objc_getAssociatedObject(view,KFNBatteryLayerHiddenKey);
-    objc_setAssociatedObject(view,KFNBatteryLayerHiddenKey,nil,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    view.alpha=saved.doubleValue;
-    if (layerHidden) view.layer.hidden=layerHidden.boolValue;
+
+static BOOL KFNSlot(UIView *view, UIView *host, CGPoint *center) {
+    CGRect r=[view convertRect:view.bounds toView:host];
+    if (!isfinite(r.origin.x)||!isfinite(r.origin.y)||
+        !isfinite(r.size.width)||!isfinite(r.size.height)||
+        r.size.width<8||r.size.height<7||r.size.width>100||r.size.height>65) return NO;
+    CGPoint mid=CGPointMake(CGRectGetMidX(r),CGRectGetMidY(r));
+    if (!CGRectContainsPoint(CGRectInset(host.bounds,-2,-2),mid)) return NO;
+    *center=mid;
+    return YES;
 }
-static void KFNHideMatchingStockViews(UIView *view,UIWindow *window,CGRect slot) {
-    if (view==KFNActiveBatteryRing) return;
-    NSString *name=NSStringFromClass([view class]);
-    BOOL stockBattery=[name rangeOfString:@"UIBatteryView"
-                   options:NSCaseInsensitiveSearch].location!=NSNotFound ||
-        ([name rangeOfString:@"StatusBar" options:NSCaseInsensitiveSearch].location!=NSNotFound &&
-         [name rangeOfString:@"Battery" options:NSCaseInsensitiveSearch].location!=NSNotFound);
-    CGRect frame;
-    if (stockBattery && KFNStatusBatteryRect(view,window,&frame) &&
-        CGRectIntersectsRect(CGRectInset(slot,-2,-2),frame) &&
-        fabs(CGRectGetMidX(slot)-CGRectGetMidX(frame))<=10 &&
-        fabs(CGRectGetMidY(slot)-CGRectGetMidY(frame))<=8) {
-        KFNRememberAndHideNative(view);
+
+static void KFNCollectStock(UIView *node, NSMutableArray<UIView *> *views) {
+    for (UIView *sub in node.subviews) {
+        if ([sub isKindOfClass:[KFNNativeBatteryCircle class]] || KFNIsBarHost(sub))
+            continue;
+        if (KFNIsStockBattery(sub)) [views addObject:sub];
+        KFNCollectStock(sub,views);
+    }
+}
+
+static void KFNClearBar(UIView *host, KFNBarState *state) {
+    [state.ring removeFromSuperview];
+    state.ring=nil;
+    state.anchor=nil;
+    for (UIView *view in state.suppressed.allObjects) KFNRestoreStock(view,host);
+    [state.suppressed removeAllObjects];
+}
+
+static void KFNRefreshBar(UIView *host) {
+    if (!host) return;
+    KFNBarState *state=objc_getAssociatedObject(host,KFNBarKey);
+    if (state.refreshing) return;
+    if (!KFNEnabled || !host.window) {
+        if (state) KFNClearBar(host,state);
         return;
     }
-    for (UIView *child in view.subviews)
-        KFNHideMatchingStockViews(child,window,slot);
-}
-static void KFNHideStockBatteryAtSlot(UIView *battery,UIWindow *window,CGRect slot) {
-    // The charging rectangle can belong to a sibling of the battery view.
-    // Anchor the scan to the status bar and the battery slot only.
-    UIView *bar=nil;
-    for (UIView *view=battery.superview;view && view!=window;view=view.superview) {
-        if ([NSStringFromClass([view class]) rangeOfString:@"StatusBar"
-                            options:NSCaseInsensitiveSearch].location!=NSNotFound)
-            bar=view;
+    [KFNBars addObject:host];
+    if (!state) {
+        state=[KFNBarState new];
+        state.suppressed=[NSHashTable weakObjectsHashTable];
+        objc_setAssociatedObject(host,KFNBarKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    KFNRememberAndHideNative(battery);
-    KFNRememberAndHideNative(KFNOriginalBatteryContainer(battery));
-    if (bar) KFNHideMatchingStockViews(bar,window,slot);
-}
-static void KFNRefreshBattery(UIView *battery) {
-    if (!battery) return;
-    UIWindow *window=nil;
-    BOOL eligible=KFNIsActualStatusBarBattery(battery,&window);
-    if (!KFNBatteryNativeEnabled()) {
-        KFNRestoreHiddenNative(battery);
-        return;
+    state.refreshing=YES;
+
+    NSMutableArray<UIView *> *stock=[NSMutableArray array];
+    KFNCollectStock(host,stock);
+    UIView *anchor=nil;
+    CGPoint center=CGPointZero;
+    CGFloat bestDistance=CGFLOAT_MAX;
+    NSInteger bestKind=-1;
+    UIView *previous=state.anchor;
+    for (UIView *view in stock) {
+        CGPoint point;
+        if (!KFNStockIsVisible(view,host)||!KFNSlot(view,host,&point)) continue;
+        NSInteger kind=KFNKind(view,KFNModernGlyph)?2:1;
+        if (view==previous && kind==2) {
+            anchor=view;
+            center=point;
+            break;
+        }
+        CGFloat distance=state.ring ? hypot(point.x-state.ring.center.x,
+                                             point.y-state.ring.center.y):0;
+        if (kind>bestKind || (kind==bestKind && distance<bestDistance)) {
+            anchor=view;
+            center=point;
+            bestKind=kind;
+            bestDistance=distance;
+        }
     }
-    if (!eligible) return;
-    CGRect original;
-    if (!KFNStatusBatteryRect(battery,window,&original)) {
-        // During a transient layout, keep the last good ring and ensure
-        // the original icon does not flash back underneath it.
-        if (KFNIsReplacementVisibleForWindow(window))
-            KFNHideStockBatteryAtSlot(battery,window,KFNActiveBatteryRing.frame);
-        return;
-    }
-    if (!KFNActiveBatteryRing)
-        KFNActiveBatteryRing=[[KFNNativeBatteryCircle alloc]
-                                      initWithFrame:CGRectMake(0,0,22,22)];
-    if (!KFNActiveBatteryRing) return;
-    CGFloat size=KFNBatteryCircleSize();
-    CGRect wanted=CGRectMake(CGRectGetMidX(original)-size*.5,
-                             CGRectGetMidY(original)-size*.5,size,size);
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    if (KFNActiveBatteryRing.superview!=window) {
-        UIWindow *oldWindow=KFNActiveBatteryRing.window;
-        [KFNActiveBatteryRing removeFromSuperview];
-        if (oldWindow) {
-            for (UIView *view in KFNHiddenBatteryViews.allObjects) {
-                if (view.window!=oldWindow) continue;
-                KFNRestoreHiddenNative(view);
-                [KFNHiddenBatteryViews removeObject:view];
+
+    [UIView performWithoutAnimation:^{
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        if (!anchor) {
+            // Keep the last good geometry only while the same visible item is
+            // still attached and UIKit has temporarily zeroed its frame.
+            if (state.ring && previous && [stock containsObject:previous] &&
+                KFNStockIsVisible(previous,host)) {
+                for (UIView *view in stock) KFNSuppressStock(view,host,state);
+            } else {
+                KFNClearBar(host,state);
+            }
+        } else {
+            BOOL isNew=!state.ring;
+            if (isNew) state.ring=[[KFNNativeBatteryCircle alloc] initWithFrame:CGRectZero];
+            if (state.ring) {
+                CGFloat scale=host.window.screen.scale;
+                if (scale<1) scale=1;
+                CGRect frame=CGRectMake(round((center.x-KFNSize*.5)*scale)/scale,
+                                        round((center.y-KFNSize*.5)*scale)/scale,
+                                        KFNSize,KFNSize);
+                if (!CGRectEqualToRect(state.ring.frame,frame)) state.ring.frame=frame;
+                if (state.ring.superview!=host) [host addSubview:state.ring];
+                else if (host.subviews.lastObject!=state.ring) [host bringSubviewToFront:state.ring];
+                if (isNew) [state.ring layoutIfNeeded];
+                state.anchor=anchor;
+                for (UIView *view in stock) KFNSuppressStock(view,host,state);
             }
         }
-        [window addSubview:KFNActiveBatteryRing];
-    }
-    if (!CGRectEqualToRect(KFNActiveBatteryRing.frame,wanted))
-        KFNActiveBatteryRing.frame=wanted;
-    [window bringSubviewToFront:KFNActiveBatteryRing];
-    KFNActiveBatteryRing.hidden=NO;
-    [KFNActiveBatteryRing updateBattery];
-    KFNHideStockBatteryAtSlot(battery,window,original);
-    [CATransaction commit];
+        for (UIView *view in state.suppressed.allObjects) {
+            if ([stock containsObject:view]) continue;
+            KFNRestoreStock(view,host);
+            [state.suppressed removeObject:view];
+        }
+        [CATransaction commit];
+    }];
+    state.refreshing=NO;
 }
-static void KFNRefreshAllBatteries(void) {
-    if (!KFNBatteryNativeEnabled()) {
-        [KFNActiveBatteryRing removeFromSuperview];
-        KFNActiveBatteryRing=nil;
-        for (UIView *v in [KFNHiddenBatteryViews allObjects])
-            KFNRestoreHiddenNative(v);
-        [KFNHiddenBatteryViews removeAllObjects];
-        return;
+
+static void KFNStockChanged(UIView *view) {
+    KFNStockState *mark=objc_getAssociatedObject(view,KFNStockKey);
+    UIView *oldHost=mark.owner;
+    UIView *host=KFNHost(view);
+    if (mark && oldHost!=host) {
+        KFNRestoreStock(view,oldHost);
+        KFNRefreshBar(oldHost);
     }
-    [KFNActiveBatteryRing updateBattery];
-    // A detached native battery during USB transitions must not discard
-    // or re-position our active window-owned replacement.
-    for (UIView *battery in [KFNBatteryInstances allObjects])
-        KFNRefreshBattery(battery);
+    KFNRefreshBar(host);
 }
+
+static void KFNStockVisibilityChanged(UIView *view, BOOL hidden) {
+    KFNStockState *mark=objc_getAssociatedObject(view,KFNStockKey);
+    if (mark) mark.intendedHidden=hidden;
+    KFNStockChanged(view);
+}
+
+static void KFNReloadBatteryPrefs(void) {
+    CFPreferencesAppSynchronize(KFNBatteryDomain);
+    KFNEnabled=KFNBatteryNativeEnabled();
+    KFNSize=KFNBatteryCircleSize();
+}
+
 @interface KFNBatteryCoordinator : NSObject
 + (instancetype)shared;
 - (void)batteryChanged:(NSNotification *)notice;
 @end
 @implementation KFNBatteryCoordinator
 + (instancetype)shared {
-    static KFNBatteryCoordinator *coordinator;
+    static KFNBatteryCoordinator *observer;
     static dispatch_once_t once;
-    dispatch_once(&once,^{ coordinator=[KFNBatteryCoordinator new]; });
-    return coordinator;
+    dispatch_once(&once,^{ observer=[KFNBatteryCoordinator new]; });
+    return observer;
 }
 - (void)batteryChanged:(NSNotification *)notice {
     (void)notice;
-    KFNRefreshAllBatteries();
-    for (NSNumber *delay in @[@0.2,@0.65]) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
-                       (int64_t)(delay.doubleValue*NSEC_PER_SEC)),
-                       dispatch_get_main_queue(),^{
-            KFNRefreshAllBatteries();
-        });
-    }
+    dispatch_async(dispatch_get_main_queue(),^{
+        for (UIView *bar in KFNBars.allObjects) {
+            KFNRefreshBar(bar);
+            KFNBarState *state=objc_getAssociatedObject(bar,KFNBarKey);
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            [state.ring updateBattery];
+            [CATransaction commit];
+        }
+    });
 }
 @end
+
 static void KFNPreferencesChanged(CFNotificationCenterRef center,void *observer,
-                                   CFStringRef name,const void *object,
-                                   CFDictionaryRef info) {
+                                  CFStringRef name,const void *object,CFDictionaryRef info) {
     (void)center;(void)observer;(void)name;(void)object;(void)info;
-    dispatch_async(dispatch_get_main_queue(),^{ KFNRefreshAllBatteries(); });
+    dispatch_async(dispatch_get_main_queue(),^{
+        KFNReloadBatteryPrefs();
+        for (UIView *bar in KFNBars.allObjects) KFNRefreshBar(bar);
+    });
 }
 
-%group KFNModernBatteryGroup
+%group KFNModernBattery
 %hook _UIBatteryView
-- (void)layoutSubviews {
+- (void)layoutSubviews { %orig; KFNStockChanged((UIView *)self); }
+- (void)didMoveToSuperview { %orig; KFNStockChanged((UIView *)self); }
+- (void)didMoveToWindow { %orig; KFNStockChanged((UIView *)self); }
+- (void)setHidden:(BOOL)hidden {
     %orig;
-    KFNRefreshBattery((UIView *)self);
+    KFNStockVisibilityChanged((UIView *)self,hidden);
 }
-- (void)didMoveToWindow {
+- (void)setAlpha:(CGFloat)alpha {
+    UIView *view=(UIView *)self;
+    BOOL wasVisible=view.alpha>.01;
     %orig;
-    if (!KFNBatteryInstances) KFNBatteryInstances=[NSHashTable weakObjectsHashTable];
-    [KFNBatteryInstances addObject:(UIView *)self];
-    KFNRefreshBattery((UIView *)self);
-}
-- (void)setAlpha:(CGFloat)value {
-    UIWindow *window=nil;
-    BOOL status=KFNIsActualStatusBarBattery((UIView *)self,&window);
-    UIView *container=KFNOriginalBatteryContainer((UIView *)self);
-    if (container==(UIView *)self && status &&
-        KFNIsReplacementVisibleForWindow(window)) {
-        if (value>0.01)
-            objc_setAssociatedObject(self,KFNBatteryAlphaKey,@(value),
-                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        %orig(0);
-    } else {
-        %orig(value);
-    }
+    if (wasVisible!=(alpha>.01)) KFNStockChanged(view);
 }
 %end
 %end
 
-// Never create another KFN ring from the legacy parent class.
-// It exists only to keep Apple's percent+icon container hidden.
-%group KFNOriginalBatteryContainerGroup
+%group KFNLegacyBattery
 %hook UIStatusBarBatteryItemView
-- (void)layoutSubviews {
+- (void)layoutSubviews { %orig; KFNStockChanged((UIView *)self); }
+- (void)didMoveToSuperview { %orig; KFNStockChanged((UIView *)self); }
+- (void)didMoveToWindow { %orig; KFNStockChanged((UIView *)self); }
+- (void)setHidden:(BOOL)hidden {
     %orig;
-    if (KFNIsReplacementVisibleForWindow(((UIView *)self).window) &&
-        objc_getAssociatedObject(self,KFNBatteryAlphaKey)) {
-        KFNRememberAndHideNative((UIView *)self);
-    }
+    KFNStockVisibilityChanged((UIView *)self,hidden);
 }
-- (void)setAlpha:(CGFloat)value {
-    UIWindow *window=((UIView *)self).window;
-    if (KFNIsReplacementVisibleForWindow(window) &&
-        objc_getAssociatedObject(self,KFNBatteryAlphaKey)) {
-        if (value>0.01)
-            objc_setAssociatedObject(self,KFNBatteryAlphaKey,@(value),
-                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        %orig(0);
-    } else {
-        %orig(value);
-    }
+- (void)setAlpha:(CGFloat)alpha {
+    UIView *view=(UIView *)self;
+    BOOL wasVisible=view.alpha>.01;
+    %orig;
+    if (wasVisible!=(alpha>.01)) KFNStockChanged(view);
 }
+%end
+%end
+
+%group KFNForeground
+%hook _UIStatusBarForegroundView
+- (void)layoutSubviews { %orig; KFNRefreshBar((UIView *)self); }
+- (void)didMoveToWindow { %orig; KFNRefreshBar((UIView *)self); }
 %end
 %end
 
 %ctor {
     @autoreleasepool {
-        if (!NSClassFromString(@"_UIBatteryView")) return;
-        KFNBatteryInstances=[NSHashTable weakObjectsHashTable];
-        KFNHiddenBatteryViews=[NSHashTable weakObjectsHashTable];
+        KFNModernGlyph=NSClassFromString(@"_UIBatteryView");
+        KFNLegacyGlyph=NSClassFromString(@"UIStatusBarBatteryItemView");
+        KFNModernContainer=NSClassFromString(@"_UIStatusBarBatteryItemView");
+        KFNModernForeground=NSClassFromString(@"_UIStatusBarForegroundView");
+        KFNLegacyForeground=NSClassFromString(@"UIStatusBarForegroundView");
+        KFNModernBar=NSClassFromString(@"_UIStatusBar");
+        KFNLegacyBar=NSClassFromString(@"UIStatusBar");
+        if (!KFNModernGlyph && !KFNLegacyGlyph) return;
+        KFNBars=[NSHashTable weakObjectsHashTable];
+        KFNReloadBatteryPrefs();
         [UIDevice currentDevice].batteryMonitoringEnabled=YES;
         NSNotificationCenter *center=[NSNotificationCenter defaultCenter];
-        [center addObserver:[KFNBatteryCoordinator shared]
-                   selector:@selector(batteryChanged:)
+        KFNBatteryCoordinator *observer=[KFNBatteryCoordinator shared];
+        [center addObserver:observer selector:@selector(batteryChanged:)
                        name:UIDeviceBatteryStateDidChangeNotification object:nil];
-        [center addObserver:[KFNBatteryCoordinator shared]
-                   selector:@selector(batteryChanged:)
+        [center addObserver:observer selector:@selector(batteryChanged:)
                        name:UIDeviceBatteryLevelDidChangeNotification object:nil];
+        [center addObserver:observer selector:@selector(batteryChanged:)
+                       name:UIApplicationDidBecomeActiveNotification object:nil];
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
                   NULL,KFNPreferencesChanged,KFNBatteryNotice,NULL,
                   CFNotificationSuspensionBehaviorDeliverImmediately);
-        %init(KFNModernBatteryGroup);
-        if (NSClassFromString(@"UIStatusBarBatteryItemView"))
-            %init(KFNOriginalBatteryContainerGroup);
+        if (KFNModernGlyph) { %init(KFNModernBattery); }
+        if (KFNLegacyGlyph) { %init(KFNLegacyBattery); }
+        if (KFNModernForeground) { %init(KFNForeground); }
     }
 }
