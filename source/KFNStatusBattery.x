@@ -3,9 +3,8 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <math.h>
 
-// KFN 1.5 beta3: system-wide pass-through battery window in SpringBoard.
-// A single SpringBoard overlay is visible on the Lock Screen, Home Screen,
-// and in apps, without injecting the spoofing hooks into third-party apps.
+// Legacy floating battery indicator in SpringBoard.
+// One pass-through window across the Lock Screen, Home Screen, and apps.
 static CFStringRef const KFNSBDomain=CFSTR("com.roboa.ios26spoofer");
 static CFStringRef const KFNSBNotify=CFSTR("com.roboa.ios26spoofer/preferences.changed");
 

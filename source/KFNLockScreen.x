@@ -6,8 +6,8 @@
 #import <objc/message.h>
 #import <math.h>
 
-// KFN Blue Reference Layout 1.4.1
-// Visual-only overlay in SpringBoard. Never hooks authentication or touch handling.
+// Lock Screen appearance
+// SpringBoard overlay; authentication and touch handling stay with iOS.
 static CFStringRef const KFNDomain = CFSTR("com.roboa.ios26spoofer");
 static CFStringRef const KFNChanged = CFSTR("com.roboa.ios26spoofer/preferences.changed");
 static const void *KFNOverlayKey = &KFNOverlayKey;
@@ -51,7 +51,7 @@ static UIColor *KFNColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [UIColor colorWithRed:r green:g blue:b alpha:a];
 }
 
-// Keep authentication and native gestures fully under iOS control.
+
 // Some iOS 16 builds do not expose exactly the same lock-state selector.
 // CoverSheet lifecycle determines visibility; no obsolete lock-state gate.
 static void KFNStrokeDigit(UIBezierPath *p, unichar c, CGFloat x, CGFloat y,
@@ -102,7 +102,7 @@ static void KFNStrokeDigit(UIBezierPath *p, unichar c, CGFloat x, CGFloat y,
             [p moveToPoint:CGPointMake(l,t)]; [p addLineToPoint:CGPointMake(r,t)];
             [p addLineToPoint:CGPointMake(m-6,b)]; break;
         case '8': {
-            // Two tall loops, narrowed at the middle like the supplied reference.
+            // Narrow the loops at the middle.
             CGFloat mid=t+v*.49;
             [p moveToPoint:CGPointMake(m,mid)];
             [p addCurveToPoint:CGPointMake(m,t) controlPoint1:CGPointMake(l-7,mid-v*.12) controlPoint2:CGPointMake(l-4,t-2)];
@@ -342,7 +342,7 @@ static UIColor *KFNHexBackground(NSString *hex) {
         self.digits.shadowRadius=14;
         self.digits.shadowOffset=CGSizeZero;
         [self.layer addSublayer:self.digits];
-        // Original reference-inspired large clock; view does not intercept touches.
+        // Large clock overlay; does not intercept touches.
         self.tallClock=[self makeLabel:280 color:KFNColor(.51,.51,.53,.94)];
         self.tallClock.font=[UIFont fontWithName:@"HelveticaNeue-CondensedBold" size:280]
                             ?: [UIFont systemFontOfSize:280 weight:UIFontWeightHeavy];

@@ -31,14 +31,14 @@ static void KFNSave(CFStringRef key, NSString *value) {
         NULL, NULL, YES);
 }
 
-// KFN_BACKGROUND_PICKER_142: photo and color picker for the cosmetic lock screen.
+// Lock Screen photo and color picker.
 static NSString *const KFNLockWallpaperPath = @"/var/mobile/Library/Preferences/com.roboa.ios26spoofer-lockscreen.jpg";
 static void KFNSetBackgroundMode(NSString *mode) { KFNSave(CFSTR("lockBackgroundMode"), mode); }
 
 @interface I26RootListController : PSListController <PHPickerViewControllerDelegate, UIColorPickerViewControllerDelegate>
 @end
 
-// KFN_ARABIC_UI_143: bilingual Settings UI. Defaults to Arabic.
+// Settings display Arabic by default.
 static BOOL KFNArabicUI(void) {
     CFPreferencesAppSynchronize(kDomain);
     CFTypeRef value=CFPreferencesCopyAppValue(CFSTR("lockArabicUI"),kDomain);

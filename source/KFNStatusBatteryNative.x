@@ -4,9 +4,7 @@
 #import <objc/runtime.h>
 #import <math.h>
 
-// KFN beta11: Consistent replacement in SpringBoard and inside apps.
-// Modern _UIBatteryView and legacy UIStatusBarBatteryItemView both supported.
-// Ring remains window-anchored through status-bar window transitions.
+// Status-bar battery indicator for SpringBoard and UIKit apps.
 static CFStringRef const KFNBatteryDomain=CFSTR("com.roboa.ios26spoofer");
 static CFStringRef const KFNBatteryNotice=CFSTR("com.roboa.ios26spoofer/preferences.changed");
 static const void *KFNBatteryAlphaKey=&KFNBatteryAlphaKey;
@@ -174,8 +172,7 @@ static BOOL KFNIsActualStatusBarBattery(UIView *battery,UIWindow **windowOut) {
     UIWindow *window=battery.window;
     if (!window || window.hidden) return NO;
     BOOL isStatusBar=NO;
-    // Require a genuine status-bar ANCESTOR, not a legacy view whose
-    // own name merely contains "StatusBar".
+    // Match a status-bar ancestor, not the battery view's own class name.
     for (UIView *view=battery.superview;view;view=view.superview) {
         NSString *name=NSStringFromClass([view class]);
         if ([name rangeOfString:@"StatusBar"
