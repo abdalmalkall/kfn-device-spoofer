@@ -11,6 +11,13 @@ static CFStringRef const KFNSBNotify=CFSTR("com.roboa.ios26spoofer/preferences.c
 
 static BOOL KFNSBEnabled(void) {
     CFPreferencesAppSynchronize(KFNSBDomain);
+    // Native mode uses the actual status-bar battery slot (in apps too).
+    // Suppress the old fixed-position floating SpringBoard overlay.
+    CFTypeRef native=CFPreferencesCopyAppValue(CFSTR("statusBatteryReplaceNative"),KFNSBDomain);
+    BOOL replaceNative=(!native || (CFGetTypeID(native)==CFBooleanGetTypeID() &&
+                                    CFBooleanGetValue((CFBooleanRef)native)));
+    if (native) CFRelease(native);
+    if (replaceNative) return NO;
     CFTypeRef v=CFPreferencesCopyAppValue(CFSTR("statusBatteryEnabled"),KFNSBDomain);
     if (!v) return YES;
     BOOL enabled=(CFGetTypeID(v)==CFBooleanGetTypeID()) ? CFBooleanGetValue((CFBooleanRef)v) : YES;

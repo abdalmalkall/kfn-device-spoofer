@@ -52,6 +52,8 @@ static NSString *KFNArabicFooter(NSString *value) {
     if (!KFNArabicUI() || !value) return value;
     NSDictionary *t=@{
       @"Choose the settings language and apply changes.":@"اختر لغة الإعدادات ثم طبّق التغييرات.",
+      @"Replaces Apple's original battery icon in the status bar. The new white ring shows the real percentage, and becomes green with a bolt while charging. Works wherever the native UIKit status bar is visible. Disable to restore the Apple battery icon.":@"يستبدل أيقونة بطارية iOS الأصلية بدائرة KFN في مكانها بشريط الحالة. تصبح خضراء مع الصاعقة أثناء الشحن. يمكن تعطيل الميزة لاستعادة أيقونة النظام.",
+      @"Native replacement follows Apple's battery position automatically. Size is adjustable between 16 and 24. Right/left and X/Y offsets only affect the older floating overlay if native replacement is disabled.":@"المؤشر الجديد يتبع مكان بطارية النظام تلقائيا. يمكن تغيير الحجم من 16 إلى 24. خيارات الجهة والإزاحة مخصصة للوضع العائم القديم فقط.",
       @"Enable the global battery circle on the Lock Screen, Home Screen and in apps. White when unplugged, green with a bolt when charging. The default 24pt size avoids covering Wi-Fi on iPhone X.":@"دائرة البطارية تظهر في شاشة القفل والرئيسية والتطبيقات. بيضاء بدون شاحن وخضراء مع الصاعقة عند الشحن. الحجم الافتراضي 24 لتجنب التداخل مع الواي فاي.",
       @"Only cosmetic device/version text in Settings. Real iOS and hardware are unchanged.":@"تغيير شكلي للاسم والإصدار في الإعدادات فقط. نظام iOS والجهاز الحقيقي لا يتغيران.",
       @"Customize the clock and wallpaper. Authentication and screen unlocking remain handled by iOS.":@"خصص الساعة والخلفية دون تغيير رمز القفل أو طريقة فتح الهاتف.",
@@ -72,6 +74,7 @@ static NSString *KFNArabicLabel(NSString *name) {
     NSDictionary *translations=@{
       @"General":@"عام",
       @"Settings language":@"لغة الإعدادات",
+      @"Replace iOS battery icon":@"استبدال أيقونة بطارية iOS",
       @"Circular Battery":@"البطارية الدائرية",
       @"Battery position":@"حجم وموضع المؤشر",
       @"Lock Screen appearance":@"مظهر شاشة القفل",

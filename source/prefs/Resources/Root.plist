@@ -19,7 +19,7 @@
     			<key>PostNotification</key>
     			<string>com.roboa.ios26spoofer/preferences.changed</string>
     		</dict>
-    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Circular Battery</string><key>footerText</key><string>Enable the global battery circle on the Lock Screen, Home Screen and in apps. White when unplugged, green with a bolt when charging. The default 24pt size avoids covering Wi-Fi on iPhone X.</string></dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Circular Battery</string><key>footerText</key><string>Replaces Apple's original battery icon in the status bar. The new white ring shows the real percentage, and becomes green with a bolt while charging. Works wherever the native UIKit status bar is visible. Disable to restore the Apple battery icon.</string></dict>
     <dict>
     			<key>cell</key><string>PSSwitchCell</string>
     			<key>label</key><string>إظهار المؤشر في جميع الشاشات</string>
@@ -28,8 +28,16 @@
     			<key>default</key><true/>
     			<key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
     		</dict>
+    <dict>
+    <key>cell</key><string>PSSwitchCell</string>
+    <key>label</key><string>Replace iOS battery icon</string>
+    <key>key</key><string>statusBatteryReplaceNative</string>
+    <key>defaults</key><string>com.roboa.ios26spoofer</string>
+    <key>default</key><true/>
+    <key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string>
+</dict>
     <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>Place circle on the right</string><key>key</key><string>statusBatteryRightSide</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><false/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>
-    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Battery position</string><key>footerText</key><string>Change values in Settings. Size 18–34 pt, X offset 0–35, Y offset -14–14. The right-side option can overlap time on some layouts.</string></dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Battery position</string><key>footerText</key><string>Native replacement follows Apple's battery position automatically. Size is adjustable between 16 and 24. Right/left and X/Y offsets only affect the older floating overlay if native replacement is disabled.</string></dict>
     <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Battery circle size</string><key>action</key><string>editStatusBatterySize</string></dict>
     <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Battery horizontal offset</string><key>action</key><string>editStatusBatteryOffsetX</string></dict>
     <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Battery vertical offset</string><key>action</key><string>editStatusBatteryOffsetY</string></dict>
