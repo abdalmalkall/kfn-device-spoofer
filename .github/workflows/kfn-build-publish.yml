@@ -12,9 +12,15 @@ on:
 permissions:
   contents: write
 
+# Publish only the newest source revision; superseded beta builds must not
+# race to update the APT indexes.
+concurrency:
+  group: kfn-package-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
