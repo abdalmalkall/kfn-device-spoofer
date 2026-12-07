@@ -4,7 +4,7 @@
 #import <objc/runtime.h>
 #import <math.h>
 
-// KFN beta7: Replace the actual UIKit status-bar battery item, rather
+// KFN beta10: Refined visual style while preserving stable window anchoring.
 // than drawing a floating SpringBoard widget over existing status icons.
 // The only UIKit hook in this file is _UIBatteryView. The replacement
 // is attached to its containing StatusBar view (not to the hidden battery).
@@ -29,7 +29,7 @@ static BOOL KFNBatteryNativeEnabled(void) {
 }
 static CGFloat KFNBatteryCircleSize(void) {
     CFTypeRef value=CFPreferencesCopyAppValue(CFSTR("statusBatterySize"),KFNBatteryDomain);
-    double size=20;
+    double size=22;
     if (value) {
         if (CFGetTypeID(value)==CFNumberGetTypeID()) {
             CFNumberGetValue((CFNumberRef)value,kCFNumberDoubleType,&size);
@@ -62,12 +62,14 @@ static CGFloat KFNBatteryCircleSize(void) {
         _track.strokeColor=[UIColor colorWithWhite:1 alpha:.23].CGColor;
         _track.fillColor=[UIColor clearColor].CGColor;
         _track.lineCap=kCALineCapRound;
+        _track.contentsScale=[UIScreen mainScreen].scale;
         [self.layer addSublayer:_track];
         _arc=[CAShapeLayer layer];
         _arc.strokeColor=[UIColor whiteColor].CGColor;
         _arc.fillColor=[UIColor clearColor].CGColor;
         _arc.lineCap=kCALineCapRound;
         _arc.shadowOffset=CGSizeZero;
+        _arc.contentsScale=[UIScreen mainScreen].scale;
         [self.layer addSublayer:_arc];
         _percent=[[UILabel alloc] initWithFrame:CGRectZero];
         _percent.adjustsFontSizeToFitWidth=YES;
@@ -102,8 +104,8 @@ static CGFloat KFNBatteryCircleSize(void) {
     CGFloat w=CGRectGetWidth(self.bounds),h=CGRectGetHeight(self.bounds);
     CGFloat dim=MIN(w,h);
     if (dim<10) return;
-    CGFloat stroke=MAX(1.65,dim*.095);
-    CGFloat radius=dim*.5-stroke*.6;
+    CGFloat stroke=MAX(1.45,MIN(1.90,dim*.082));
+    CGFloat radius=dim*.5-stroke*.75;
     UIBezierPath *shape=[UIBezierPath bezierPathWithArcCenter:
          CGPointMake(w*.5,h*.5) radius:radius startAngle:-M_PI_2
          endAngle:M_PI*1.5 clockwise:YES];
@@ -114,25 +116,32 @@ static CGFloat KFNBatteryCircleSize(void) {
     self.arc.path=shape.CGPath;
     self.arc.lineWidth=stroke;
     BOOL charging=!self.bolt.hidden;
-    CGFloat fontSize=charging?MAX(6.4,dim*.30):MAX(6.8,dim*.34);
+    // Fit 100% too, without squeezing shorter percentages.
+    BOOL longLabel=self.percent.text.length>=4;
+    CGFloat fontSize=charging?dim*.35:dim*.39;
+    if (longLabel) fontSize*=.84;
+    fontSize=MAX(6.1,MIN(9.2,fontSize));
     self.percent.font=[UIFont monospacedDigitSystemFontOfSize:fontSize
                                                       weight:UIFontWeightBold];
-    self.percent.frame=charging ? CGRectMake(1,dim*.48,w-2,dim*.30)
-                                : CGRectMake(1,dim*.28,w-2,dim*.44);
-    self.bolt.frame=CGRectMake((w-dim*.26)*.5,dim*.10,dim*.26,dim*.29);
+    self.percent.frame=charging ? CGRectMake(2,dim*.48,w-4,dim*.35)
+                                : CGRectMake(2,dim*.315,w-4,dim*.38);
+    self.bolt.frame=CGRectMake((w-dim*.27)*.5,dim*.12,dim*.27,dim*.28);
 }
 - (void)updateBattery {
     UIDevice *device=[UIDevice currentDevice];
     float level=device.batteryLevel;
     BOOL charging=(device.batteryState==UIDeviceBatteryStateCharging ||
                    device.batteryState==UIDeviceBatteryStateFull);
-    UIColor *color=charging?[UIColor colorWithRed:.13 green:1 blue:.29 alpha:1]:
-                              [UIColor whiteColor];
+    UIColor *color=charging?[UIColor colorWithRed:.20 green:.98 blue:.42 alpha:1]:
+                              [UIColor colorWithWhite:1 alpha:.98];
+    self.track.strokeColor=(charging?
+        [UIColor colorWithRed:.20 green:.98 blue:.42 alpha:.22]:
+        [UIColor colorWithWhite:1 alpha:.20]).CGColor;
     self.arc.strokeColor=color.CGColor;
     self.arc.strokeEnd=level<0?0:MAX(0,MIN(1,level));
     self.arc.shadowColor=color.CGColor;
-    self.arc.shadowOpacity=charging?.65:0;
-    self.arc.shadowRadius=charging?4:0;
+    self.arc.shadowOpacity=charging?.32:0;
+    self.arc.shadowRadius=charging?2.2:0;
     self.percent.textColor=color;
     self.percent.text=level<0?@"--%":[NSString stringWithFormat:@"%.0f%%",
                                                  roundf(level*100.0f)];
@@ -182,7 +191,7 @@ static KFNNativeBatteryCircle *KFNWindowRing(UIWindow *window,BOOL create) {
     if (!window) return nil;
     KFNNativeBatteryCircle *ring=objc_getAssociatedObject(window,KFNBatteryWindowRingKey);
     if (!ring && create) {
-        ring=[[KFNNativeBatteryCircle alloc] initWithFrame:CGRectMake(0,0,20,20)];
+        ring=[[KFNNativeBatteryCircle alloc] initWithFrame:CGRectMake(0,0,22,22)];
         objc_setAssociatedObject(window,KFNBatteryWindowRingKey,ring,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [window addSubview:ring];
