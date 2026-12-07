@@ -206,6 +206,28 @@ static NSString *KFNArabicLabel(NSString *name) {
 }
 
 
+- (void)showGridDiagnostic {
+    CFPreferencesAppSynchronize(kDomain);
+    NSDictionary *report = CFBridgingRelease(CFPreferencesCopyAppValue(
+        CFSTR("kfnGridDiagnosticSnapshot"),kDomain));
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    if ([report isKindOfClass:NSDictionary.class] && [report[@"build"] isEqual:@"grid2-diag1"]) {
+        for (NSString *key in @[@"build",@"hook",@"enabled",@"lifecycle",@"layout",@"editing",@"touch",@"gesture",@"tap",@"drop"]) {
+            id value = report[key];
+            if ([value isKindOfClass:NSString.class])
+                [lines addObject:[NSString stringWithFormat:@"%@: %@",key,value]];
+        }
+    }
+    NSString *message = lines.count ? [lines componentsJoinedByString:@"\n"] :
+        @"ما وصل أي تقرير من الشاشة الرئيسية. اعمل Respring، جرّب تحريك أيقونة، وارجع لهون.";
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"فحص ترتيب الأيقونات"
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"نسخ التقرير" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) { UIPasteboard.generalPasteboard.string = message; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"إغلاق" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)editStatusBatterySize {
     [self editValueForKey:CFSTR("statusBatterySize") title:@"Battery circle size" defaultText:@"24"];
 }

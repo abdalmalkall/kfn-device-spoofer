@@ -30,6 +30,29 @@ static const void *KFNGridEditorKey = &KFNGridEditorKey;
 static const void *KFNGridLayoutKey = &KFNGridLayoutKey;
 static BOOL KFNGridEnabled;
 
+// Bounded diagnostic snapshot: no icon names, identifiers, or saved placements.
+static NSMutableDictionary<NSString *, NSString *> *KFNGridTraceSnapshot;
+static BOOL KFNGridTracePending;
+static void KFNGridTrace(NSString *key, NSString *value) {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ KFNGridTrace(key,value); });
+        return;
+    }
+    if (!KFNGridTraceSnapshot) KFNGridTraceSnapshot = [NSMutableDictionary dictionary];
+    if ([KFNGridTraceSnapshot[key] isEqualToString:value]) return;
+    KFNGridTraceSnapshot[key] = value;
+    if (KFNGridTracePending) return;
+    KFNGridTracePending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.3*NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        KFNGridTracePending = NO;
+        CFStringRef domain = CFSTR("com.roboa.ios26spoofer");
+        CFPreferencesSetAppValue(CFSTR("kfnGridDiagnosticSnapshot"),
+            (__bridge CFDictionaryRef)[KFNGridTraceSnapshot copy],domain);
+        CFPreferencesAppSynchronize(domain);
+    });
+}
+
 static BOOL KFNGridIsRoot(UIView *view) {
     if ([view respondsToSelector:@selector(iconLocation)]) {
         id region = [view iconLocation];
@@ -165,11 +188,17 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
     self.pan.enabled = eligible;
     self.tap.enabled = eligible;
     if (!KFNGridEditing(list)) self.selected = nil;
-    if (!eligible) return;
+    if (!eligible) {
+        KFNGridTrace(@"lifecycle",!KFNGridEnabled ? @"toggle-off" : !KFNGridIsRoot(list) ?
+            @"not-root-list" : !list.window ? @"list-not-visible" : @"list-not-portrait");
+        return;
+    }
+    KFNGridTrace(@"lifecycle",@"visible-root-list");
+    KFNGridTrace(@"editing",KFNGridEditing(list) ? @"yes" : @"no");
 
     NSMutableArray<UIView *> *icons = [NSMutableArray array];
     KFNGridCollect(list,icons,5);
-    if (!icons.count) return;
+    if (!icons.count) { KFNGridTrace(@"layout",@"no-icon-views"); return; }
     NSMutableArray<NSValue *> *slots = [NSMutableArray array];
 
     // SpringBoardHome's iOS 16 list exposes the current grid and its drawing rect.
@@ -202,26 +231,26 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
         [list respondsToSelector:@selector(originForIcon:)] &&
         [list respondsToSelector:@selector(originForIconAtIndex:)]) {
         NSUInteger legacyCapacity = [list maximumIconCount];
-        if (legacyCapacity < 2 || legacyCapacity > 64) return;
+        if (legacyCapacity < 2 || legacyCapacity > 64) { KFNGridTrace(@"layout",@"legacy-capacity"); return; }
         UIView *sample = icons.firstObject;
         id icon = KFNGridIcon(sample);
-        if (!icon || !KFNGridIdentity(icon)) return;
+        if (!icon || !KFNGridIdentity(icon)) { KFNGridTrace(@"layout",@"legacy-no-icon-id"); return; }
         CGPoint center = KFNGridPoint(sample,list);
         CGPoint origin = [list originForIcon:icon];
         CGPoint delta = CGPointMake(center.x-origin.x,center.y-origin.y);
-        if (!isfinite(delta.x) || !isfinite(delta.y) || fabs(delta.x) > 72 || fabs(delta.y) > 72) return;
+        if (!isfinite(delta.x) || !isfinite(delta.y) || fabs(delta.x) > 72 || fabs(delta.y) > 72) { KFNGridTrace(@"layout",@"legacy-anchor-mismatch"); return; }
         for (NSUInteger i = 0; i < legacyCapacity; i++) {
             CGPoint p = [list originForIconAtIndex:i];
             [slots addObject:[NSValue valueWithCGPoint:CGPointMake(p.x+delta.x,p.y+delta.y)]];
         }
     }
     NSUInteger capacity = slots.count;
-    if (capacity < 2 || capacity > 80 || icons.count > capacity) return;
+    if (capacity < 2 || capacity > 80 || icons.count > capacity) { KFNGridTrace(@"layout",[NSString stringWithFormat:@"grid-capacity %lu / views %lu",(unsigned long)capacity,(unsigned long)icons.count]); return; }
     for (NSUInteger i = 0; i < capacity; i++) {
         CGPoint p = slots[i].CGPointValue;
-        if (!isfinite(p.x) || !isfinite(p.y) || !CGRectContainsPoint(list.bounds,p)) return;
+        if (!isfinite(p.x) || !isfinite(p.y) || !CGRectContainsPoint(list.bounds,p)) { KFNGridTrace(@"layout",@"grid-cell-outside-bounds"); return; }
         for (NSUInteger j = 0; j < i; j++) {
-            if (KFNGridDistance(slots[j].CGPointValue,p) < 30) return;
+            if (KFNGridDistance(slots[j].CGPointValue,p) < 30) { KFNGridTrace(@"layout",@"overlapping-grid-cells"); return; }
         }
     }
     self.slots = slots;
@@ -232,14 +261,24 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
         id vIcon = KFNGridIcon(v);
         CGSize size = v.bounds.size;
         if (!KFNGridIdentity(vIcon) || size.width > 100 || size.height > 110 ||
-            size.width < 30 || size.height < 30) { self.slots = @[]; return; }
+            size.width < 30 || size.height < 30) {
+            KFNGridTrace(@"layout",!KFNGridIdentity(vIcon) ? @"icon-has-no-identifier" :
+                [NSString stringWithFormat:@"unhandled-icon-size %.0f x %.0f",size.width,size.height]);
+            self.slots = @[]; return;
+        }
         CGPoint p = KFNGridPoint(v,list);
         NSUInteger index = [self nearest:p];
         if (index == NSNotFound || [nativeUsed containsIndex:index] ||
-            KFNGridDistance(p, self.slots[index].CGPointValue) > 16) { self.slots = @[]; return; }
+            KFNGridDistance(p, self.slots[index].CGPointValue) > 16) {
+            KFNGridTrace(@"layout",index == NSNotFound ? @"cannot-find-cell" :
+                [nativeUsed containsIndex:index] ? @"two-icons-map-to-one-cell" :
+                [NSString stringWithFormat:@"icon-to-cell mismatch %.1f points",KFNGridDistance(p,self.slots[index].CGPointValue)]);
+            self.slots = @[]; return;
+        }
         [native setObject:@(index) forKey:v];
         [nativeUsed addIndex:index];
     }
+    KFNGridTrace(@"layout",@"grid-ready");
     NSDictionary *saved = [KFNGridStorage() dictionaryForKey:KFNGridSlots];
     NSMutableIndexSet *taken = [NSMutableIndexSet indexSet];
     // Prefer explicit placements, then fit untouched icons around them.
@@ -276,29 +315,34 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
     return nil;
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
-    if (!self.slots.count || !KFNGridEditing(self.list)) return NO;
+    if (!self.slots.count || !KFNGridEditing(self.list)) { KFNGridTrace(@"gesture",!self.slots.count ? @"no-validated-grid" : @"edit-mode-not-detected"); return NO; }
     UIView *hit = [self iconAt:[gesture locationInView:self.list]];
-    return hit != nil || (gesture == self.tap && self.selected != nil);
+    BOOL accepted = hit != nil || (gesture == self.tap && self.selected != nil);
+    KFNGridTrace(@"gesture",accepted ? @"accepted" : @"touch-missed-icon");
+    return accepted;
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
     // Do not intercept the system's remove-app badge or other controls.
     for (UIView *v = touch.view; v && v != self.list; v = v.superview) {
-        if ([v isKindOfClass:UIControl.class]) return NO;
+        if ([v isKindOfClass:UIControl.class]) { KFNGridTrace(@"touch",@"matched-system-control"); return NO; }
     }
-    return KFNGridEnabled && KFNGridEditing(self.list);
+    BOOL accepted = KFNGridEnabled && KFNGridEditing(self.list);
+    KFNGridTrace(@"touch",accepted ? @"accepted" : @"editing-not-detected-or-off");
+    return accepted;
 }
 - (BOOL)commitView:(UIView *)view atPoint:(CGPoint)center {
-    if (![self.assigned objectForKey:view] || !self.slots.count) return NO;
+    if (![self.assigned objectForKey:view] || !self.slots.count) { KFNGridTrace(@"drop",@"view-or-grid-missing"); return NO; }
     NSUInteger index = [self nearest:center];
-    if (index == NSNotFound || KFNGridDistance(center,self.slots[index].CGPointValue) >= 52) return NO;
+    if (index == NSNotFound || KFNGridDistance(center,self.slots[index].CGPointValue) >= 52) { KFNGridTrace(@"drop",@"outside-grid"); return NO; }
     for (UIView *v in self.assigned.keyEnumerator.allObjects) {
-        if (v != view && [self.assigned objectForKey:v].unsignedIntegerValue == index) return NO;
+        if (v != view && [self.assigned objectForKey:v].unsignedIntegerValue == index) { KFNGridTrace(@"drop",@"cell-already-occupied"); return NO; }
     }
     NSString *identity = KFNGridIdentity(KFNGridIcon(view));
-    if (!identity) return NO;
+    if (!identity) { KFNGridTrace(@"drop",@"missing-icon-identifier"); return NO; }
     NSMutableDictionary *saved = [[KFNGridStorage() dictionaryForKey:KFNGridSlots] mutableCopy] ?: [NSMutableDictionary dictionary];
     saved[identity] = @(index);
     [KFNGridStorage() setObject:saved forKey:KFNGridSlots];
+    KFNGridTrace(@"drop",@"saved");
     KFNGridMove(view,self.list,self.slots[index].CGPointValue);
     [self.assigned setObject:@(index) forKey:view];
     [self.list setNeedsLayout];
@@ -310,6 +354,7 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
     UIView *hit = [self iconAt:point];
     if (hit) {
         self.selected = self.selected == hit ? nil : hit;
+        KFNGridTrace(@"tap",self.selected ? @"selected-icon" : @"deselected-icon");
         if (self.selected) [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
         return;
     }
@@ -351,6 +396,7 @@ static void KFNGridReload(void) {
     CFStringRef domain = CFSTR("com.roboa.ios26spoofer");
     CFPreferencesAppSynchronize(domain);
     KFNGridEnabled = CFPreferencesGetAppBooleanValue((__bridge CFStringRef)KFNGridKey, domain, NULL);
+    KFNGridTrace(@"enabled",KFNGridEnabled ? @"yes" : @"no");
 }
 static void KFNGridDidChange(CFNotificationCenterRef center, void *observer,
                             CFStringRef name, const void *object, CFDictionaryRef info) {
@@ -392,8 +438,10 @@ static KFNGridEditor *KFNGridEditorForList(UIView *list) {
 %ctor {
     @autoreleasepool {
         if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
-        if (!NSClassFromString(@"SBIconListView")) return;
+        KFNGridTrace(@"build",@"grid2-diag1");
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) { KFNGridTrace(@"hook",@"unsupported-os"); return; }
+        if (!NSClassFromString(@"SBIconListView")) { KFNGridTrace(@"hook",@"list-class-not-loaded-in-constructor"); return; }
+        KFNGridTrace(@"hook",@"initialized");
         KFNGridReload();
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
             KFNGridDidChange, CFSTR("com.roboa.ios26spoofer/preferences.changed"),
