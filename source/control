@@ -1,8 +1,8 @@
 Package: com.roboa.ios26spoofer
 Name: KFN Device Spoofer
-Version: 1.5.0~beta7
+Version: 1.5.0~beta8
 Architecture: iphoneos-arm64
-Description: KFN native iOS battery icon replacement, circular charge ring and Arabic lock screen.
+Description: KFN iOS battery replacement with anti-flicker charging indicator, Arabic lock screen.
 Maintainer: RoboA
 Author: RoboA
 Section: Tweaks

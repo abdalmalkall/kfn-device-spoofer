@@ -12,6 +12,7 @@ static CFStringRef const KFNBatteryDomain=CFSTR("com.roboa.ios26spoofer");
 static CFStringRef const KFNBatteryNotice=CFSTR("com.roboa.ios26spoofer/preferences.changed");
 static const void *KFNBatteryRingKey=&KFNBatteryRingKey;
 static const void *KFNBatteryAlphaKey=&KFNBatteryAlphaKey;
+static const void *KFNBatteryRetryCountKey=&KFNBatteryRetryCountKey;
 static NSHashTable *KFNBatteryInstances;
 static BOOL KFNBatteryPrefs(CFStringRef key,BOOL fallback) {
     CFPreferencesAppSynchronize(KFNBatteryDomain);
@@ -145,38 +146,73 @@ static CGFloat KFNBatteryCircleSize(void) {
 @end
 
 static BOOL KFNIsStatusBarBattery(UIView *battery,UIView **hostOut) {
-    // Don't replace Control Center tiles or Battery widgets.
-    // The native UIStatusBar battery item has a StatusBar ancestor.
-    UIView *candidate=nil;
+    // Pick a stable status-bar parent, NOT a battery-specific wrapper:
+    // iOS briefly hides/replaces that wrapper while a charger is attached.
+    UIView *candidate=nil,*fallback=nil;
     for (UIView *view=battery.superview;view;view=view.superview) {
         NSString *name=NSStringFromClass([view class]);
         if ([name rangeOfString:@"StatusBar" options:NSCaseInsensitiveSearch].location!=NSNotFound) {
-            if (!candidate) candidate=view;
-            if ([name rangeOfString:@"Battery" options:NSCaseInsensitiveSearch].location!=NSNotFound) {
+            if (!fallback) fallback=view;
+            if ([name rangeOfString:@"Battery" options:NSCaseInsensitiveSearch].location==NSNotFound) {
                 candidate=view;
                 break;
             }
         }
     }
+    if (!candidate) candidate=fallback;
     if (hostOut) *hostOut=candidate;
-    return candidate!=nil && battery.window!=nil;
+    return candidate!=nil && battery.window!=nil && candidate.window!=nil;
 }
+static void KFNUpdateNativeBattery(UIView *battery);
+static void KFNRecoverBatteryAfterTransition(UIView *battery) {
+    // Transient UIKit status-bar removal during charging must not delete
+    // the ring. Retry a few times after the status bar settles.
+    NSNumber *prev=objc_getAssociatedObject(battery,KFNBatteryRetryCountKey);
+    NSInteger attempts=prev?prev.integerValue:0;
+    if (attempts>=6) return;
+    objc_setAssociatedObject(battery,KFNBatteryRetryCountKey,@(attempts+1),
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    __weak UIView *weakBattery=battery;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.24*NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        UIView *b=weakBattery;
+        if (b) KFNUpdateNativeBattery(b);
+    });
+}
+
 static void KFNUpdateNativeBattery(UIView *battery) {
     if (!battery) return;
     KFNNativeBatteryCircle *ring=objc_getAssociatedObject(battery,KFNBatteryRingKey);
     UIView *host=nil;
-    BOOL useNative=KFNBatteryNativeEnabled() && KFNIsStatusBarBattery(battery,&host);
-    if (!useNative) {
+    BOOL enabled=KFNBatteryNativeEnabled();
+    BOOL eligible=KFNIsStatusBarBattery(battery,&host);
+    if (!enabled) {
+        // User disabled replacement: immediately restore the iOS icon.
         [ring removeFromSuperview];
-        objc_setAssociatedObject(battery,KFNBatteryRingKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(battery,KFNBatteryRingKey,nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         NSNumber *original=objc_getAssociatedObject(battery,KFNBatteryAlphaKey);
         if (original) {
             battery.alpha=original.doubleValue;
             objc_setAssociatedObject(battery,KFNBatteryAlphaKey,nil,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
+        objc_setAssociatedObject(battery,KFNBatteryRetryCountKey,nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
+    if (!eligible) {
+        // When USB charging triggers a temporary hierarchy/window change,
+        // KEEP the existing circle attached to its last stable parent.
+        // Do not show the stock icon or throw away the ring between states.
+        if (ring) {
+            [ring updateBattery];
+            KFNRecoverBatteryAfterTransition(battery);
+        }
+        return;
+    }
+    objc_setAssociatedObject(battery,KFNBatteryRetryCountKey,nil,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (!ring) {
         ring=[[KFNNativeBatteryCircle alloc] initWithFrame:CGRectZero];
         objc_setAssociatedObject(battery,KFNBatteryRingKey,ring,
@@ -201,6 +237,33 @@ static void KFNUpdateNativeBattery(UIView *battery) {
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (battery.alpha>0) battery.alpha=0;
 }
+// Reconcile after UIKit has animated and rebuilt the battery item.
+@interface KFNBatteryChargeObserver : NSObject
++ (instancetype)shared;
+- (void)batteryChanged:(NSNotification *)notice;
+@end
+@implementation KFNBatteryChargeObserver
++ (instancetype)shared {
+    static KFNBatteryChargeObserver *instance;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{instance=[KFNBatteryChargeObserver new];});
+    return instance;
+}
+- (void)batteryChanged:(NSNotification *)notice {
+    (void)notice;
+    NSArray *items=[KFNBatteryInstances allObjects];
+    for (UIView *battery in items) KFNUpdateNativeBattery(battery);
+    // UIKit charging animations sometimes complete AFTER the notification.
+    for (NSNumber *delay in @[@0.2,@0.8]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+            (int64_t)(delay.doubleValue*NSEC_PER_SEC)),dispatch_get_main_queue(), ^{
+            for (UIView *battery in [KFNBatteryInstances allObjects])
+                KFNUpdateNativeBattery(battery);
+        });
+    }
+}
+@end
+
 static void KFNRefreshAllBatteries(CFNotificationCenterRef center,void *observer,
                                     CFStringRef name,const void *obj,CFDictionaryRef userInfo) {
     (void)center;(void)observer;(void)name;(void)obj;(void)userInfo;
@@ -221,6 +284,20 @@ static void KFNRefreshAllBatteries(CFNotificationCenterRef center,void *observer
     [KFNBatteryInstances addObject:(UIView *)self];
     KFNUpdateNativeBattery((UIView *)self);
 }
+- (void)setAlpha:(CGFloat)value {
+    // UIKit animates the original battery back to 1 when charge state changes.
+    // Keep it hidden as long as the replacement circle is alive.
+    if (KFNBatteryNativeEnabled() &&
+        objc_getAssociatedObject(self,KFNBatteryRingKey)!=nil) {
+        if (value>0.01) {
+            objc_setAssociatedObject(self,KFNBatteryAlphaKey,@(value),
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        %orig(0);
+    } else {
+        %orig(value);
+    }
+}
 %end
 %end
 %ctor {
@@ -229,6 +306,14 @@ static void KFNRefreshAllBatteries(CFNotificationCenterRef center,void *observer
         // including SpringBoard and individual apps.
         if (!NSClassFromString(@"_UIBatteryView")) return;
         KFNBatteryInstances=[NSHashTable weakObjectsHashTable];
+        [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
+        NSNotificationCenter *center=[NSNotificationCenter defaultCenter];
+        [center addObserver:[KFNBatteryChargeObserver shared]
+                   selector:@selector(batteryChanged:)
+                       name:UIDeviceBatteryStateDidChangeNotification object:nil];
+        [center addObserver:[KFNBatteryChargeObserver shared]
+                   selector:@selector(batteryChanged:)
+                       name:UIDeviceBatteryLevelDidChangeNotification object:nil];
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
             NULL,KFNRefreshAllBatteries,KFNBatteryNotice,NULL,
             CFNotificationSuspensionBehaviorDeliverImmediately);
