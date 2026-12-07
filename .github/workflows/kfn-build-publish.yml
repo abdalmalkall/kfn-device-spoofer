@@ -2,7 +2,7 @@ name: Build and publish KFN Device Spoofer
 
 on:
   push:
-    branches: [main, kfn-battery-statusbar]
+    branches: [main, kfn-battery-statusbar, kfn-home-grid]
     paths:
       - "source/**"
       - "scripts/update_apt.py"
