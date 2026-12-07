@@ -1,7 +1,13 @@
 #import <UIKit/UIKit.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <math.h>
+
+typedef struct KFNIconGridDimensions {
+    unsigned short columns;
+    unsigned short rows;
+} KFNIconGridDimensions;
 
 @interface UIView (KFNGridMethods)
 - (NSString *)iconLocation;
@@ -9,6 +15,10 @@
 - (id)icon;
 - (NSString *)uniqueIdentifier;
 - (NSString *)leafIdentifier;
+- (NSString *)nodeIdentifier;
+- (NSString *)applicationBundleID;
+- (KFNIconGridDimensions)gridSizeForCurrentOrientation;
+- (CGRect)iconLayoutRect;
 - (NSUInteger)maximumIconCount;
 - (CGPoint)originForIcon:(id)icon;
 - (CGPoint)originForIconAtIndex:(NSUInteger)index;
@@ -17,14 +27,32 @@
 static NSString *const KFNGridKey = @"kfnHomeGridEnabled";
 static NSString *const KFNGridSlots = @"placements";
 static const void *KFNGridEditorKey = &KFNGridEditorKey;
+static const void *KFNGridLayoutKey = &KFNGridLayoutKey;
 static BOOL KFNGridEnabled;
 
 static BOOL KFNGridIsRoot(UIView *view) {
-    if (![view respondsToSelector:@selector(iconLocation)]) return NO;
-    id region = [view iconLocation];
-    return [region isKindOfClass:NSString.class] && [region hasPrefix:@"SBIconLocationRoot"];
+    if ([view respondsToSelector:@selector(iconLocation)]) {
+        id region = [view iconLocation];
+        if ([region isKindOfClass:NSString.class]) return [region hasPrefix:@"SBIconLocationRoot"];
+    }
+    Class root = NSClassFromString(@"SBRootIconListView");
+    return root && [view isKindOfClass:root];
 }
 
+static BOOL KFNGridEditing(UIView *list) {
+    if ([list respondsToSelector:@selector(isEditing)] && [list isEditing]) return YES;
+    Class controller = NSClassFromString(@"SBIconController");
+    SEL shared = NSSelectorFromString(@"sharedInstance");
+    if (![controller respondsToSelector:shared]) return NO;
+    id instance = ((id (*)(id, SEL))objc_msgSend)(controller,shared);
+    SEL editing = @selector(isEditing);
+    SEL managerSelector = NSSelectorFromString(@"iconManager");
+    id manager = [instance respondsToSelector:managerSelector] ?
+        ((id (*)(id, SEL))objc_msgSend)(instance,managerSelector) : nil;
+    if ([manager respondsToSelector:editing]) return ((BOOL (*)(id, SEL))objc_msgSend)(manager,editing);
+    return [instance respondsToSelector:editing] &&
+        ((BOOL (*)(id, SEL))objc_msgSend)(instance,editing);
+}
 static void KFNGridCollect(UIView *node, NSMutableArray<UIView *> *out, NSUInteger depth) {
     if (!depth) return;
     Class iconClass = NSClassFromString(@"SBIconView");
@@ -47,6 +75,10 @@ static NSString *KFNGridIdentity(id icon) {
     if ([icon respondsToSelector:@selector(uniqueIdentifier)]) result = [icon uniqueIdentifier];
     if (![result isKindOfClass:NSString.class] && [icon respondsToSelector:@selector(leafIdentifier)])
         result = [icon leafIdentifier];
+    if (![result isKindOfClass:NSString.class] && [icon respondsToSelector:@selector(applicationBundleID)])
+        result = [icon applicationBundleID];
+    if (![result isKindOfClass:NSString.class] && [icon respondsToSelector:@selector(nodeIdentifier)])
+        result = [icon nodeIdentifier];
     return [result isKindOfClass:NSString.class] && [result length] && [result length] < 512 ? result : nil;
 }
 
@@ -72,6 +104,9 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
 @interface KFNGridEditor : NSObject <UIGestureRecognizerDelegate>
 @property (nonatomic, weak) UIView *list;
 @property (nonatomic, strong) UIPanGestureRecognizer *pan;
+@property (nonatomic, strong) UITapGestureRecognizer *tap;
+@property (nonatomic, weak) UIView *selected;
+@property (nonatomic) CGPoint pendingDragCenter;
 @property (nonatomic, strong) NSMapTable<UIView *, NSValue *> *nativeCenters;
 @property (nonatomic, strong) NSMapTable<UIView *, NSNumber *> *assigned;
 @property (nonatomic, copy) NSArray<NSValue *> *slots;
@@ -81,6 +116,7 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
 - (void)restore;
 - (void)apply;
 - (void)drag:(UIPanGestureRecognizer *)pan;
+- (void)tapGrid:(UITapGestureRecognizer *)tap;
 @end
 
 @implementation KFNGridEditor
@@ -94,6 +130,9 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
         _pan.maximumNumberOfTouches = 2;
         _pan.delegate = self;
         [list addGestureRecognizer:_pan];
+        _tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapGrid:)];
+        _tap.delegate = self;
+        [list addGestureRecognizer:_tap];
     }
     return self;
 }
@@ -122,33 +161,68 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
     self.slots = @[];
     [self.assigned removeAllObjects];
     BOOL eligible = KFNGridEnabled && KFNGridIsRoot(list) &&
-        list.window && list.bounds.size.width < list.bounds.size.height &&
-        [list respondsToSelector:@selector(maximumIconCount)] &&
-        [list respondsToSelector:@selector(originForIcon:)] &&
-        [list respondsToSelector:@selector(originForIconAtIndex:)] &&
-        [list respondsToSelector:@selector(isEditing)];
-    self.pan.enabled = eligible && [list isEditing];
+        list.window && list.bounds.size.width < list.bounds.size.height;
+    self.pan.enabled = eligible;
+    self.tap.enabled = eligible;
+    if (!KFNGridEditing(list)) self.selected = nil;
     if (!eligible) return;
-    NSUInteger capacity = [list maximumIconCount];
-    if (capacity < 2 || capacity > 64) return;
-    NSMutableArray<UIView *> *icons = [NSMutableArray array];
-    KFNGridCollect(list, icons, 5);
-    if (!icons.count || icons.count > capacity) return;
 
-    UIView *sample = icons.firstObject;
-    id icon = KFNGridIcon(sample);
-    if (!icon || !KFNGridIdentity(icon)) return;
-    CGPoint center = KFNGridPoint(sample, list);
-    CGPoint origin = [list originForIcon:icon];
-    CGPoint delta = CGPointMake(center.x-origin.x, center.y-origin.y);
-    if (!isfinite(delta.x) || !isfinite(delta.y) || fabs(delta.x) > 72 || fabs(delta.y) > 72) return;
-    NSMutableArray *slots = [NSMutableArray arrayWithCapacity:capacity];
+    NSMutableArray<UIView *> *icons = [NSMutableArray array];
+    KFNGridCollect(list,list,icons,5);
+    if (!icons.count) return;
+    NSMutableArray<NSValue *> *slots = [NSMutableArray array];
+
+    // SpringBoardHome's iOS 16 list exposes the current grid and its drawing rect.
+    SEL dimsSelector = @selector(gridSizeForCurrentOrientation);
+    SEL rectSelector = @selector(iconLayoutRect);
+    if ([list methodSignatureForSelector:dimsSelector].methodReturnLength == sizeof(KFNIconGridDimensions) &&
+        [list methodSignatureForSelector:rectSelector].methodReturnLength == sizeof(CGRect)) {
+        KFNIconGridDimensions dims = [list gridSizeForCurrentOrientation];
+        CGRect rect = [list iconLayoutRect];
+        if (dims.columns >= 2 && dims.columns <= 8 && dims.rows >= 2 && dims.rows <= 10 &&
+            isfinite(rect.origin.x) && isfinite(rect.origin.y) &&
+            isfinite(rect.size.width) && isfinite(rect.size.height) &&
+            rect.size.width / dims.columns >= 36 && rect.size.height / dims.rows >= 38) {
+            CGFloat stepX = rect.size.width / dims.columns, stepY = rect.size.height / dims.rows;
+            UIView *firstIcon = icons.firstObject;
+            CGPoint native = KFNGridPoint(firstIcon,list);
+            CGFloat dx = remainder(native.x - CGRectGetMinX(rect) - stepX/2,stepX);
+            CGFloat dy = remainder(native.y - CGRectGetMinY(rect) - stepY/2,stepY);
+            for (NSUInteger row = 0; row < dims.rows; row++) {
+                for (NSUInteger col = 0; col < dims.columns; col++) {
+                    CGPoint p = CGPointMake(CGRectGetMinX(rect)+(col+0.5)*stepX+dx,
+                                            CGRectGetMinY(rect)+(row+0.5)*stepY+dy);
+                    [slots addObject:[NSValue valueWithCGPoint:p]];
+                }
+            }
+        }
+    }
+
+    if (!slots.count && [list respondsToSelector:@selector(maximumIconCount)] &&
+        [list respondsToSelector:@selector(originForIcon:)] &&
+        [list respondsToSelector:@selector(originForIconAtIndex:)]) {
+        NSUInteger legacyCapacity = [list maximumIconCount];
+        if (legacyCapacity < 2 || legacyCapacity > 64) return;
+        UIView *sample = icons.firstObject;
+        id icon = KFNGridIcon(sample);
+        if (!icon || !KFNGridIdentity(icon)) return;
+        CGPoint center = KFNGridPoint(sample,list);
+        CGPoint origin = [list originForIcon:icon];
+        CGPoint delta = CGPointMake(center.x-origin.x,center.y-origin.y);
+        if (!isfinite(delta.x) || !isfinite(delta.y) || fabs(delta.x) > 72 || fabs(delta.y) > 72) return;
+        for (NSUInteger i = 0; i < legacyCapacity; i++) {
+            CGPoint p = [list originForIconAtIndex:i];
+            [slots addObject:[NSValue valueWithCGPoint:CGPointMake(p.x+delta.x,p.y+delta.y)]];
+        }
+    }
+    NSUInteger capacity = slots.count;
+    if (capacity < 2 || capacity > 80 || icons.count > capacity) return;
     for (NSUInteger i = 0; i < capacity; i++) {
-        CGPoint p = [list originForIconAtIndex:i];
-        p = CGPointMake(p.x+delta.x, p.y+delta.y);
-        if (!isfinite(p.x) || !isfinite(p.y) || !CGRectContainsPoint(list.bounds, p)) return;
-        for (NSValue *previous in slots) if (KFNGridDistance(previous.CGPointValue,p) < 35) return;
-        [slots addObject:[NSValue valueWithCGPoint:p]];
+        CGPoint p = slots[i].CGPointValue;
+        if (!isfinite(p.x) || !isfinite(p.y) || !CGRectContainsPoint(list.bounds,p)) return;
+        for (NSUInteger j = 0; j < i; j++) {
+            if (KFNGridDistance(slots[j].CGPointValue,p) < 30) return;
+        }
     }
     self.slots = slots;
     // Map to the original grid first, or skip a layout we cannot represent safely.
@@ -191,7 +265,7 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
         NSNumber *slot = [self.assigned objectForKey:v];
         if (!slot) continue;
         [self.nativeCenters setObject:[NSValue valueWithCGPoint:KFNGridPoint(v,list)] forKey:v];
-        if (v != self.moving) KFNGridMove(v,list,self.slots[slot.unsignedIntegerValue].CGPointValue);
+        KFNGridMove(v,list,v == self.moving ? self.pendingDragCenter : self.slots[slot.unsignedIntegerValue].CGPointValue);
     }
 }
 
@@ -202,8 +276,47 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
     return nil;
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
-    return self.slots.count && [self.list isEditing] &&
-        [self iconAt:[gesture locationInView:self.list]] != nil;
+    if (!self.slots.count || !KFNGridEditing(self.list)) return NO;
+    UIView *hit = [self iconAt:[gesture locationInView:self.list]];
+    return hit != nil || (gesture == self.tap && self.selected != nil);
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
+    // Do not intercept the system's remove-app badge or other controls.
+    for (UIView *v = touch.view; v && v != self.list; v = v.superview) {
+        if ([v isKindOfClass:UIControl.class]) return NO;
+    }
+    return KFNGridEnabled && KFNGridEditing(self.list);
+}
+- (BOOL)commitView:(UIView *)view atPoint:(CGPoint)center {
+    if (![self.assigned objectForKey:view] || !self.slots.count) return NO;
+    NSUInteger index = [self nearest:center];
+    if (index == NSNotFound || KFNGridDistance(center,self.slots[index].CGPointValue) >= 52) return NO;
+    for (UIView *v in self.assigned.keyEnumerator.allObjects) {
+        if (v != view && [self.assigned objectForKey:v].unsignedIntegerValue == index) return NO;
+    }
+    NSString *identity = KFNGridIdentity(KFNGridIcon(view));
+    if (!identity) return NO;
+    NSMutableDictionary *saved = [[KFNGridStorage() dictionaryForKey:KFNGridSlots] mutableCopy] ?: [NSMutableDictionary dictionary];
+    saved[identity] = @(index);
+    [KFNGridStorage() setObject:saved forKey:KFNGridSlots];
+    KFNGridMove(view,self.list,self.slots[index].CGPointValue);
+    [self.assigned setObject:@(index) forKey:view];
+    [self.list setNeedsLayout];
+    return YES;
+}
+- (void)tapGrid:(UITapGestureRecognizer *)tap {
+    if (tap.state != UIGestureRecognizerStateEnded || !KFNGridEditing(self.list)) return;
+    CGPoint point = [tap locationInView:self.list];
+    UIView *hit = [self iconAt:point];
+    if (hit) {
+        self.selected = self.selected == hit ? nil : hit;
+        if (self.selected) [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+        return;
+    }
+    if (self.selected && [self commitView:self.selected atPoint:point]) {
+        self.selected = nil;
+        [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+    }
 }
 - (void)drag:(UIPanGestureRecognizer *)pan {
     UIView *list = self.list;
@@ -213,29 +326,21 @@ static CGFloat KFNGridDistance(CGPoint a, CGPoint b) {
         if (self.moving) {
             CGPoint center = KFNGridPoint(self.moving,list);
             self.dragOffset = CGPointMake(center.x-p.x,center.y-p.y);
+            self.pendingDragCenter = center;
+            self.selected = nil;
         }
         return;
     }
     UIView *moved = self.moving;
     if (!moved) return;
     if (pan.state == UIGestureRecognizerStateChanged) {
-        KFNGridMove(moved,list,CGPointMake(p.x+self.dragOffset.x,p.y+self.dragOffset.y));
+        self.pendingDragCenter = CGPointMake(p.x+self.dragOffset.x,p.y+self.dragOffset.y);
+        KFNGridMove(moved,list,self.pendingDragCenter);
         return;
     }
-    if (pan.state == UIGestureRecognizerStateEnded && self.slots.count) {
-        CGPoint center = KFNGridPoint(moved,list);
-        NSUInteger index = [self nearest:center];
-        BOOL taken = NO;
-        for (UIView *v in self.assigned.keyEnumerator.allObjects) {
-            if (v != moved && [self.assigned objectForKey:v].unsignedIntegerValue == index) { taken = YES; break; }
-        }
-        NSString *identity = KFNGridIdentity(KFNGridIcon(moved));
-        if (!taken && identity && index != NSNotFound &&
-            KFNGridDistance(center,self.slots[index].CGPointValue) < 52) {
-            NSMutableDictionary *saved = [[KFNGridStorage() dictionaryForKey:KFNGridSlots] mutableCopy] ?: [NSMutableDictionary dictionary];
-            saved[identity] = @(index);
-            [KFNGridStorage() setObject:saved forKey:KFNGridSlots];
-        }
+    if (pan.state == UIGestureRecognizerStateEnded) {
+        CGPoint finalCenter = CGPointMake(p.x+self.dragOffset.x,p.y+self.dragOffset.y);
+        [self commitView:moved atPoint:finalCenter];
     }
     self.moving = nil;
     [list setNeedsLayout];
@@ -252,18 +357,34 @@ static void KFNGridDidChange(CFNotificationCenterRef center, void *observer,
     dispatch_async(dispatch_get_main_queue(), ^{ KFNGridReload(); });
 }
 
-%group KFNHomeGridHooks
-%hook SBIconListView
-- (void)layoutSubviews {
-    UIView *list = (UIView *)self;
-    KFNGridEditor *editor = objc_getAssociatedObject(list, KFNGridEditorKey);
-    [editor restore];
-    %orig;
+static KFNGridEditor *KFNGridEditorForList(UIView *list) {
+    KFNGridEditor *editor = objc_getAssociatedObject(list,KFNGridEditorKey);
     if (!editor && KFNGridEnabled && KFNGridIsRoot(list)) {
         editor = [[KFNGridEditor alloc] initWithList:list];
         objc_setAssociatedObject(list,KFNGridEditorKey,editor,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    [editor apply];
+    return editor;
+}
+
+%group KFNHomeGridHooks
+%hook SBIconListView
+- (void)layoutSubviews {
+    UIView *list = (UIView *)self;
+    if (objc_getAssociatedObject(list,KFNGridLayoutKey)) { %orig; return; }
+    objc_setAssociatedObject(list,KFNGridLayoutKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [KFNGridEditorForList(list) restore];
+    %orig;
+    [KFNGridEditorForList(list) apply];
+    objc_setAssociatedObject(list,KFNGridLayoutKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+- (void)layoutIconsIfNeeded {
+    UIView *list = (UIView *)self;
+    if (objc_getAssociatedObject(list,KFNGridLayoutKey)) { %orig; return; }
+    objc_setAssociatedObject(list,KFNGridLayoutKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [KFNGridEditorForList(list) restore];
+    %orig;
+    [KFNGridEditorForList(list) apply];
+    objc_setAssociatedObject(list,KFNGridLayoutKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 %end
 %end
