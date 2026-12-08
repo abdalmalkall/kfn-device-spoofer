@@ -151,10 +151,6 @@ static void KFNRegisterList(UIView *list) {
 }
 
 
-@interface NSObject (KFNPlaceholderReference)
-- (id)referencedIcon;
-@end
-
 @interface KFNGridTransfer : NSObject
 @property (nonatomic, weak) id model;
 @property (nonatomic, weak) UIView *list;
@@ -173,10 +169,6 @@ static KFNGridTransfer *KFNTransfer;
 static BOOL KFNIsPlaceholder(id icon) {
     Class kind = NSClassFromString(@"SBPlaceholderIcon");
     return kind && [icon isKindOfClass:kind];
-}
-static BOOL KFNPlaceholderMatches(id token, NSString *identity) {
-    return KFNIsPlaceholder(token) && [token respondsToSelector:@selector(referencedIcon)] &&
-        [identity isEqualToString:KFNGridIdentity([token referencedIcon])];
 }
 static void KFNFinishTransfer(KFNGridTransfer *transfer) {
     if (!transfer || transfer != KFNTransfer || !transfer.returnedToModel || !transfer.approvedMove) return;
@@ -357,8 +349,8 @@ static void KFNGridRefresh(UIView *list) {
 static BOOL KFNGridIsEditingList(UIView *list) {
     if (KFNGridEditing) return YES;
     SEL editing = @selector(isEditing);
-    if ([list respondsToSelector:editing])
-        return ((BOOL (*)(id, SEL))objc_msgSend)(list, editing);
+    if ([list respondsToSelector:editing] &&
+        ((BOOL (*)(id, SEL))objc_msgSend)(list, editing)) return YES;
     Class controllerClass = NSClassFromString(@"SBIconController");
     SEL shared = NSSelectorFromString(@"sharedInstance");
     if (![controllerClass respondsToSelector:shared]) return NO;
