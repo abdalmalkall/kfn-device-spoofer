@@ -1,8 +1,8 @@
 Package: com.roboa.ios26spoofer
 Name: KFN Device Spoofer
-Version: 1.5.1~grid5
+Version: 1.5.1~grid6
 Architecture: iphoneos-arm64
-Description: KFN home-grid tap placement (experimental), circular battery, Arabic lock screen.
+Description: KFN free home icon placement (experimental), circular battery, Arabic lock screen.
 Maintainer: RoboA
 Author: RoboA
 Section: Tweaks
