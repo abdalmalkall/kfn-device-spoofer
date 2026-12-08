@@ -187,6 +187,7 @@ static void KFNRegisterList(UIView *list) {
 @property (nonatomic, copy) NSArray<NSString *> *cells;
 @property (nonatomic) KFNIconGridDimensions size;
 @property (nonatomic) NSUInteger candidate;
+@property (nonatomic) CFAbsoluteTime lastTargetAt;
 @property (nonatomic) BOOL returnedToModel;
 @property (nonatomic) BOOL approvedMove;
 @end
@@ -641,6 +642,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
             transfer.cells = [page.identityAtCell copy];
             transfer.size = page.size;
             transfer.candidate = KFNEmpty;
+            transfer.lastTargetAt = 0;
             KFNTransfer = transfer;
             KFNGridTrace(@"drag", @"native-placeholder-created");
         }
@@ -654,8 +656,26 @@ static void KFNGridInstallTapHandler(UIView *list) {
     if (ending && transfer == KFNTransfer) {
         transfer.returnedToModel = YES;
         KFNGridTrace(@"drag", @"icon-returned-to-model");
-        // Do not save synchronously here: iOS may still be completing the
-        // native return-to-origin animation after the placeholder swap.
+        // On many iOS 16 drags SBIconView's willEndWithOperation delegate is
+        // never called; the return of the real icon is our second observable
+        // completion signal. Only allow it for a VERY recent valid empty-cell
+        // hover on the original page.
+        BOOL recent = transfer.lastTargetAt > 0 &&
+            CFAbsoluteTimeGetCurrent() - transfer.lastTargetAt < 0.75;
+        if (!transfer.approvedMove && recent && transfer.candidate < transfer.cells.count &&
+            !transfer.cells[transfer.candidate].length && transfer.model == self) {
+            transfer.approvedMove = YES;
+            KFNGridTrace(@"drop", @"icon-return-fallback");
+        }
+        if (transfer.approvedMove) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                if (KFNTransfer == transfer) KFNFinishTransfer(transfer);
+            });
+        } else {
+            KFNGridTrace(@"finalize", @"return-without-confirmed-target");
+            KFNTransfer = nil;
+        }
     }
     return result;
 }
@@ -681,6 +701,10 @@ static void KFNGridInstallTapHandler(UIView *list) {
             KFNGridTrace(@"drag", destination == KFNEmpty ?
                 @"not-over-empty-cell" : @"empty-cell-target");
         }
+        // The native iOS drop can end without invoking SBIconView's finish
+        // callback; record when this target was actually observed so that the
+        // placeholder-return fallback cannot commit an old hover location.
+        transfer.lastTargetAt = destination == KFNEmpty ? 0 : CFAbsoluteTimeGetCurrent();
         if (destination != KFNEmpty) return YES;
     }
     return allowed;
@@ -690,6 +714,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
 - (void)dragInteraction:(UIDragInteraction *)interaction session:(id<UIDragSession>)session willEndWithOperation:(UIDropOperation)operation {
     KFNGridTransfer *transfer = KFNTransfer;
     BOOL valid = NO;
+    if (transfer) KFNGridTrace(@"finish", @"delegate-invoked");
     if (transfer && KFNGridEnabled && transfer.list && transfer.model &&
         session.items.count == 1 && KFNGridIsRoot(transfer.list) &&
         KFNPortrait(transfer.list) && KFNModel(transfer.list) == transfer.model &&
@@ -707,6 +732,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
     if (transfer) {
         transfer.approvedMove = valid;
         if (valid) {
+            KFNGridTrace(@"finish", @"delegate-confirmed-target");
             // On iOS 16 native drop often reports Cancel despite a valid empty
             // KFN cell. The native icon returns home; KFN commits its custom
             // saved position after that return, independently of the operation.
@@ -714,6 +740,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
                 @"custom-drop-requested" : @"native-drop-requested");
         } else {
             KFNGridTrace(@"drop", @"drop-target-not-confirmed");
+            KFNGridTrace(@"finish", @"delegate-rejected-target");
             KFNTransfer = nil;
         }
     }
@@ -767,7 +794,7 @@ static void KFNInstallGridHooks(NSUInteger retriesLeft) {
         if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"] ||
             NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
         dispatch_async(dispatch_get_main_queue(), ^{
-            KFNGridTrace(@"build", @"grid8-drop-confirmation");
+            KFNGridTrace(@"build", @"grid8-drop-return-fallback");
             KFNGridReload();
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
                 KFNGridDidChange, CFSTR("com.roboa.ios26spoofer/preferences.changed"),
