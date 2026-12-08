@@ -217,7 +217,7 @@ static __weak UIView *KFNDragList;
 static NSString *KFNDragIdentity;
 static NSArray<NSString *> *KFNDragCells;
 static KFNIconGridDimensions KFNDragSize;
-static BOOL KFNDropAllowed;
+static NSUInteger KFNDropCell = NSUIntegerMax;
 
 static UIView *KFNListContaining(UIView *iconView) {
     Class cls = NSClassFromString(@"SBIconListView");
@@ -229,7 +229,7 @@ static void KFNClearDrag(void) {
     KFNDragList = nil;
     KFNDragIdentity = nil;
     KFNDragCells = nil;
-    KFNDropAllowed = NO;
+    KFNDropCell = KFNEmpty;
 }
 static NSUInteger KFNCellAtPoint(UIView *list, CGPoint point, KFNIconGridDimensions size) {
     if (!size.columns || !size.rows || ![list respondsToSelector:@selector(iconLayoutRect)]) return KFNEmpty;
@@ -247,6 +247,10 @@ static NSUInteger KFNCellAtPoint(UIView *list, CGPoint point, KFNIconGridDimensi
     KFNRegisterList((UIView *)self);
     %orig;
 }
+- (void)layoutIconsIfNeeded {
+    KFNRegisterList((UIView *)self);
+    %orig;
+}
 %end
 %hook SBIconListModel
 - (id)gridCellInfoForGridSize:(KFNIconGridDimensions)size options:(NSUInteger)options {
@@ -258,7 +262,16 @@ static NSUInteger KFNCellAtPoint(UIView *list, CGPoint point, KFNIconGridDimensi
 %hook SBIconController
 - (BOOL)iconManager:(id)manager canAcceptDropInSession:(id<UIDropSession>)session inIconListView:(UIView *)list {
     BOOL allowed = %orig;
-    if (KFNDragIdentity) KFNDropAllowed = allowed && KFNDragList == list && session.items.count == 1;
+    if (KFNDragIdentity) {
+        KFNDropCell = KFNEmpty;
+        if (allowed && KFNDragList == list && session.items.count == 1) {
+            NSUInteger cell = KFNCellAtPoint(list, [session locationInView:list], KFNDragSize);
+            if (cell < KFNDragCells.count && !KFNDragCells[cell].length) {
+                KFNDropCell = cell;
+                KFNGridTrace(@"drag", @"native-empty-cell-captured");
+            }
+        }
+    }
     return allowed;
 }
 %end
@@ -284,10 +297,9 @@ static NSUInteger KFNCellAtPoint(UIView *list, CGPoint point, KFNIconGridDimensi
     UIView *list = KFNDragList;
     id model = KFNModel(list);
     NSString *identity = KFNDragIdentity;
-    BOOL canCommit = KFNGridEnabled && operation == UIDropOperationMove && KFNDropAllowed &&
-        list && KFNPortrait(list) && [identity isEqualToString:KFNGridIdentity(KFNGridIcon((UIView *)self))] &&
-        session.items.count == 1;
-    NSUInteger cell = canCommit ? KFNCellAtPoint(list, [session locationInView:list], KFNDragSize) : KFNEmpty;
+    BOOL canCommit = KFNGridEnabled && operation == UIDropOperationMove &&
+        list && KFNPortrait(list) && session.items.count == 1;
+    NSUInteger cell = canCommit ? KFNDropCell : KFNEmpty;
     BOOL isEmpty = cell < KFNDragCells.count && !KFNDragCells[cell].length;
     KFNClearDrag();
     %orig;
@@ -312,7 +324,7 @@ static NSUInteger KFNCellAtPoint(UIView *list, CGPoint point, KFNIconGridDimensi
 %ctor {
     @autoreleasepool {
         if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
-        KFNGridTrace(@"build",@"grid3-native");
+        KFNGridTrace(@"build",@"grid3-drop-capture");
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) { KFNGridTrace(@"hook",@"unsupported-os"); return; }
         if (!NSClassFromString(@"SBIconListView") || !NSClassFromString(@"SBIconListModel") ||
             !NSClassFromString(@"SBIconView") || !NSClassFromString(@"SBIconController")) { KFNGridTrace(@"hook",@"list-class-not-loaded-in-constructor"); return; }
