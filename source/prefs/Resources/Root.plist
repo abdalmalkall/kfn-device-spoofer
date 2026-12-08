@@ -4,8 +4,10 @@
 <dict>
 <key>items</key>
 <array>
-    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>ترتيب الأيقونات</string><key>footerText</key><string>ميزة تجريبية على iOS 16: بعد التفعيل وRespring، افتح تعديل الشاشة الرئيسية. اسحب الأيقونة واتركها في خانة فاضية، أو اضغط أيقونة ثم اضغط خانة فاضية. تقدر تترك خانات وصفوف فارغة. لا يغيّر ترتيب iOS الأصلي؛ حاليا على صفحات بدون ودجات، وليس الـ Dock.</string></dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>ترتيب الأيقونات</string><key>footerText</key><string>نظام ترتيب ذكي تجريبي لـ iOS 16. في وضع تحرير الشاشة: اسحب أيقونة إلى خانة فاضية أو اختر أيقونة ثم اضغط خانة أخرى. مع التبديل الذكي، الضغط على أيقونتين ينقل كل واحدة مكان الثانية. زر التراجع يسترجع آخر حركة. صفحات الودجات والـ Dock غير مدعومة حاليا.</string></dict>
     <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>ترك فراغات بين الأيقونات</string><key>key</key><string>kfnHomeGridEnabled</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><false/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>
+    <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>التبديل الذكي بين أيقونتين</string><key>key</key><string>kfnHomeGridSmartSwap</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><true/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>
+    <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>تراجع عن آخر حركة</string><key>action</key><string>undoLastGridMove</string></dict>
     <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>استعادة مواقع الأيقونات الأصلية</string><key>action</key><string>resetGridPositions</string></dict>
     <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>فحص ترتيب الأيقونات</string><key>action</key><string>showGridDiagnostic</string></dict>
     <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>General</string><key>footerText</key><string>Choose the settings language and apply changes.</string></dict>

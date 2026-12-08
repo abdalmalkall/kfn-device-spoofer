@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <math.h>
+#import <stdlib.h>
 
 typedef struct KFNIconGridDimensions {
     unsigned short columns;
@@ -27,11 +28,19 @@ typedef struct KFNIconGridDimensions {
 static NSString *const KFNGridKey = @"kfnHomeGridEnabled";
 static BOOL KFNGridEnabled;
 static BOOL KFNGridEditing;
+static BOOL KFNGridSmartSwap = YES;
+static NSHashTable<UIView *> *KFNGridViews;
+static NSString *KFNGridLastRefreshToken;
 static __weak UIView *KFNGridSelectedList;
 static NSString *KFNGridSelectedIdentity;
 static UIView *KFNGridSelectionOutline;
+static __weak UIView *KFNGridDropList;
+static UIView *KFNGridDropOutline;
+static NSUInteger KFNGridDropCell = NSUIntegerMax;
 static void KFNGridClearSelection(void);
+static void KFNGridClearDropPreview(void);
 static void KFNGridRefresh(UIView *list);
+static void KFNGridRefreshAll(void);
 
 
 // Bounded diagnostic snapshot: no icon names, identifiers, or saved placements.
@@ -90,9 +99,25 @@ static NSUserDefaults *KFNGridStorage(void) {
 static void KFNGridReload(void) {
     CFStringRef domain = CFSTR("com.roboa.ios26spoofer");
     CFPreferencesAppSynchronize(domain);
+    BOOL previousEnabled = KFNGridEnabled;
+    BOOL previousSwap = KFNGridSmartSwap;
     KFNGridEnabled = CFPreferencesGetAppBooleanValue((__bridge CFStringRef)KFNGridKey, domain, NULL);
-    if (!KFNGridEnabled) KFNGridClearSelection();
+    Boolean present = false;
+    BOOL swap = CFPreferencesGetAppBooleanValue(CFSTR("kfnHomeGridSmartSwap"), domain, &present);
+    KFNGridSmartSwap = present ? swap : YES;
+    NSString *token = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("kfnGridRefreshToken"), domain));
+    if (![token isKindOfClass:NSString.class]) token = @"";
+    BOOL forced = KFNGridLastRefreshToken && ![KFNGridLastRefreshToken isEqualToString:token];
+    KFNGridLastRefreshToken = [token copy];
+    [KFNGridStorage() synchronize];
+    if (!KFNGridEnabled) {
+        KFNGridClearSelection();
+        KFNGridClearDropPreview();
+    }
     KFNGridTrace(@"enabled",KFNGridEnabled ? @"yes" : @"no");
+    KFNGridTrace(@"swap",KFNGridSmartSwap ? @"yes" : @"no");
+    if (previousEnabled != KFNGridEnabled || previousSwap != KFNGridSmartSwap || forced)
+        KFNGridRefreshAll();
 }
 static void KFNGridDidChange(CFNotificationCenterRef center, void *observer,
                             CFStringRef name, const void *object, CFDictionaryRef info) {
@@ -113,6 +138,7 @@ static void KFNGridDidChange(CFNotificationCenterRef center, void *observer,
 @end
 
 static NSString *const KFNNativeSlots = @"nativePortraitSlots";
+static NSString *const KFNUndoSlots = @"nativePortraitSlotsUndo";
 static const void *KFNRootListKey = &KFNRootListKey;
 static const NSUInteger KFNEmpty = NSUIntegerMax;
 
@@ -148,6 +174,8 @@ static void KFNRegisterList(UIView *list) {
         objc_setAssociatedObject(model, KFNRootListKey, page, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     page.view = list;
+    if (!KFNGridViews) KFNGridViews = [NSHashTable weakObjectsHashTable];
+    [KFNGridViews addObject:list];
 }
 
 
@@ -170,6 +198,19 @@ static BOOL KFNIsPlaceholder(id icon) {
     Class kind = NSClassFromString(@"SBPlaceholderIcon");
     return kind && [icon isKindOfClass:kind];
 }
+
+// Save a single reversible move while keeping the stock SpringBoard layout untouched.
+static BOOL KFNGridCommitSlots(NSDictionary<NSString *, NSNumber *> *proposed, NSString *action) {
+    if (!proposed || proposed.count > 512) return NO;
+    NSUserDefaults *storage = KFNGridStorage();
+    NSDictionary *before = [storage dictionaryForKey:KFNNativeSlots];
+    if ([before isEqualToDictionary:proposed]) return NO;
+    [storage setObject:before ?: @{} forKey:KFNUndoSlots];
+    [storage setObject:proposed forKey:KFNNativeSlots];
+    [storage synchronize];
+    KFNGridTrace(@"move", action);
+    return YES;
+}
 static void KFNFinishTransfer(KFNGridTransfer *transfer) {
     if (!transfer || transfer != KFNTransfer || !transfer.returnedToModel || !transfer.approvedMove) return;
     KFNTransfer = nil;
@@ -189,10 +230,11 @@ static void KFNFinishTransfer(KFNGridTransfer *transfer) {
     NSMutableDictionary *slots = [[KFNGridStorage() dictionaryForKey:KFNNativeSlots] mutableCopy];
     if (!slots) slots = [NSMutableDictionary dictionary];
     slots[transfer.identity] = @(transfer.candidate);
-    [KFNGridStorage() setObject:slots forKey:KFNNativeSlots];
-    [KFNGridStorage() synchronize];
-    KFNGridTrace(@"drop", @"native-replacement-saved");
-    KFNGridRefresh(list);
+    if (KFNGridCommitSlots(slots, @"drag-to-empty-cell")) {
+        KFNGridTrace(@"drop", @"native-replacement-saved");
+        KFNGridRefresh(list);
+    }
+    KFNGridClearDropPreview();
 }
 
 static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
@@ -269,18 +311,27 @@ static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
         [placed addIndex:index];
     }
 
-    // Unpinned icons keep their original cells whenever possible. If a saved
-    // position took one of those cells, put its occupant in the first free one.
+    // Unpinned icons retain their native cells unless a pinned app owns one.
+    // If displaced, choose the nearest free grid cell; never compact the whole
+    // page toward the first cell (which made unrelated icons jump around).
     for (NSUInteger original = 0; original < count; original++) {
         NSUInteger index = base[original].unsignedIntegerValue;
         if (index == KFNEmpty || [placed containsIndex:index]) continue;
         NSUInteger cell = original;
         if (map[cell].unsignedIntegerValue != KFNEmpty) {
             cell = KFNEmpty;
+            NSUInteger bestDistance = NSUIntegerMax;
             for (NSUInteger candidate = 0; candidate < count; candidate++) {
-                if (map[candidate].unsignedIntegerValue == KFNEmpty) {
+                if (map[candidate].unsignedIntegerValue != KFNEmpty) continue;
+                NSUInteger originalCol = original % size.columns;
+                NSUInteger originalRow = original / size.columns;
+                NSUInteger newCol = candidate % size.columns;
+                NSUInteger newRow = candidate / size.columns;
+                NSUInteger distance = (NSUInteger)labs((long)originalCol - (long)newCol) +
+                                      (NSUInteger)labs((long)originalRow - (long)newRow);
+                if (distance < bestDistance) {
                     cell = candidate;
-                    break;
+                    bestDistance = distance;
                 }
             }
         }
@@ -327,6 +378,38 @@ static void KFNGridClearSelection(void) {
     KFNGridSelectedList = nil;
 }
 
+static void KFNGridClearDropPreview(void) {
+    [KFNGridDropOutline removeFromSuperview];
+    KFNGridDropOutline = nil;
+    KFNGridDropList = nil;
+    KFNGridDropCell = NSUIntegerMax;
+}
+static void KFNGridShowDropPreview(UIView *list, NSUInteger cell, KFNIconGridDimensions size) {
+    if (!list || cell == NSUIntegerMax) {
+        KFNGridClearDropPreview();
+        return;
+    }
+    if (KFNGridDropList == list && KFNGridDropCell == cell) return;
+    KFNGridClearDropPreview();
+    if (![list respondsToSelector:@selector(iconLayoutRect)] || !size.columns || !size.rows) return;
+    CGRect grid = [list iconLayoutRect];
+    if (CGRectIsEmpty(grid)) return;
+    CGFloat width = CGRectGetWidth(grid) / size.columns;
+    CGFloat height = CGRectGetHeight(grid) / size.rows;
+    CGRect frame = CGRectInset(CGRectMake(CGRectGetMinX(grid) + (cell % size.columns) * width,
+        CGRectGetMinY(grid) + (cell / size.columns) * height, width, height), 4, 4);
+    UIView *outline = [[UIView alloc] initWithFrame:frame];
+    outline.userInteractionEnabled = NO;
+    outline.backgroundColor = [UIColor colorWithRed:0.12 green:0.82 blue:0.68 alpha:0.10];
+    outline.layer.borderWidth = 1.5;
+    outline.layer.borderColor = [UIColor colorWithRed:0.12 green:0.82 blue:0.68 alpha:0.90].CGColor;
+    outline.layer.cornerRadius = 12;
+    [list addSubview:outline];
+    KFNGridDropOutline = outline;
+    KFNGridDropList = list;
+    KFNGridDropCell = cell;
+}
+
 // Layout invalidation must reach the icon layout, not only UIView's layer layout.
 // Work is scheduled outside of the active drop/layout call to avoid recursion.
 static void KFNGridRefresh(UIView *list) {
@@ -344,6 +427,12 @@ static void KFNGridRefresh(UIView *list) {
             ((void (*)(id, SEL))objc_msgSend)(list, @selector(layoutIconsIfNeeded));
         KFNGridTrace(@"refresh", @"icons-relayout-requested");
     });
+}
+
+static void KFNGridRefreshAll(void) {
+    for (UIView *list in [KFNGridViews allObjects]) {
+        if (list.window && KFNGridIsRoot(list)) KFNGridRefresh(list);
+    }
 }
 
 static BOOL KFNGridIsEditingList(UIView *list) {
@@ -409,6 +498,23 @@ static void KFNGridShowSelection(UIView *list, NSUInteger cell, KFNIconGridDimen
             KFNGridTrace(@"tap", @"deselected");
             return;
         }
+        // When smart mode is enabled, selecting a second occupied cell swaps
+        // both icons without passing through iOS's folder/reflow behavior.
+        if (KFNGridSmartSwap && KFNGridSelectedList == list &&
+            KFNGridSelectedIdentity.length && ![KFNGridSelectedIdentity isEqualToString:identity]) {
+            NSUInteger sourceCell = [page.identityAtCell indexOfObject:KFNGridSelectedIdentity];
+            if (sourceCell < page.identityAtCell.count) {
+                NSMutableDictionary *slots = [[KFNGridStorage() dictionaryForKey:KFNNativeSlots] mutableCopy];
+                if (!slots) slots = [NSMutableDictionary dictionary];
+                slots[KFNGridSelectedIdentity] = @(cell);
+                slots[identity] = @(sourceCell);
+                BOOL changed = KFNGridCommitSlots(slots, @"smart-swap");
+                KFNGridClearSelection();
+                if (changed) KFNGridRefresh(list);
+                KFNGridTrace(@"tap", @"smart-swap");
+                return;
+            }
+        }
         KFNGridClearSelection();
         KFNGridSelectedList = list;
         KFNGridSelectedIdentity = [identity copy];
@@ -436,11 +542,10 @@ static void KFNGridShowSelection(UIView *list, NSUInteger cell, KFNIconGridDimen
     NSMutableDictionary *slots = [[KFNGridStorage() dictionaryForKey:KFNNativeSlots] mutableCopy];
     if (!slots) slots = [NSMutableDictionary dictionary];
     slots[KFNGridSelectedIdentity] = @(cell);
-    [KFNGridStorage() setObject:slots forKey:KFNNativeSlots];
-    [KFNGridStorage() synchronize];
+    BOOL changed = KFNGridCommitSlots(slots, @"tap-to-empty-cell");
     KFNGridClearSelection();
     KFNGridTrace(@"tap", @"empty-cell-saved");
-    KFNGridRefresh(list);
+    if (changed) KFNGridRefresh(list);
 }
 @end
 
@@ -495,6 +600,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
 - (id)replaceIcon:(id)oldIcon withIcon:(id)newIcon options:(NSUInteger)options {
     if (!KFNGridEnabled || ![NSThread isMainThread]) return %orig;
     KFNGridClearSelection();
+    KFNGridClearDropPreview();
     KFNNativePage *page = KFNPage(self);
     UIView *list = page.view;
     if (!list || !KFNPortrait(list)) return %orig;
@@ -551,6 +657,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
         }
         if (transfer.candidate != destination) {
             transfer.candidate = destination;
+            KFNGridShowDropPreview(list, destination, transfer.size);
             KFNGridTrace(@"drag", destination == KFNEmpty ?
                 @"not-over-empty-cell" : @"empty-cell-target");
         }
@@ -569,6 +676,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
         KFNTransfer = nil;
     }
     %orig;
+    KFNGridClearDropPreview();
     if (!transfer) return;
     if (transfer.approvedMove) KFNFinishTransfer(transfer);
     [transfer.list setNeedsLayout];
@@ -609,7 +717,7 @@ static void KFNInstallGridHooks(NSUInteger retriesLeft) {
         if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"] ||
             NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
         dispatch_async(dispatch_get_main_queue(), ^{
-            KFNGridTrace(@"build", @"grid6-free-placement");
+            KFNGridTrace(@"build", @"grid7-smart-layout");
             KFNGridReload();
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
                 KFNGridDidChange, CFSTR("com.roboa.ios26spoofer/preferences.changed"),
