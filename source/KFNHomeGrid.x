@@ -59,9 +59,6 @@ static BOOL KFNGridIsRoot(UIView *view) {
     return root && [view isKindOfClass:root];
 }
 
-static id KFNGridIcon(UIView *view) {
-    return [view respondsToSelector:@selector(icon)] ? [view icon] : nil;
-}
 static NSString *KFNGridIdentity(id icon) {
     id result = nil;
     if ([icon respondsToSelector:@selector(uniqueIdentifier)]) result = [icon uniqueIdentifier];
