@@ -537,19 +537,38 @@ static void KFNGridInstallTapHandler(UIView *list) {
 %end
 %end
 
+
+ // SpringBoardHome classes may be registered after tweak construction. Install
+ // hooks only when they're present, without discarding the preference observer.
+static void KFNInstallGridHooks(NSUInteger retriesLeft) {
+    static BOOL installed;
+    if (installed) return;
+    if (!NSClassFromString(@"SBIconListView") || !NSClassFromString(@"SBIconListModel") ||
+        !NSClassFromString(@"SBIconView") || !NSClassFromString(@"SBIconController") ||
+        !NSClassFromString(@"SBPlaceholderIcon") || !NSClassFromString(@"SBHIconManager")) {
+        KFNGridTrace(@"hook", retriesLeft ? @"waiting-for-springboard-home" : @"springboard-home-unavailable");
+        if (retriesLeft) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ KFNInstallGridHooks(retriesLeft - 1); });
+        }
+        return;
+    }
+    installed = YES;
+    %init(KFNHomeGridHooks);
+    KFNGridTrace(@"hook", @"initialized");
+}
+
 %ctor {
     @autoreleasepool {
-        if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
-        KFNGridTrace(@"build",@"grid5-tap");
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) { KFNGridTrace(@"hook",@"unsupported-os"); return; }
-        if (!NSClassFromString(@"SBIconListView") || !NSClassFromString(@"SBIconListModel") ||
-            !NSClassFromString(@"SBIconView") || !NSClassFromString(@"SBIconController") ||
-            !NSClassFromString(@"SBHIconManager")) { KFNGridTrace(@"hook",@"list-class-not-loaded-in-constructor"); return; }
-        KFNGridTrace(@"hook",@"initialized");
-        KFNGridReload();
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
-            KFNGridDidChange, CFSTR("com.roboa.ios26spoofer/preferences.changed"),
-            NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
-        %init(KFNHomeGridHooks);
+        if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"] ||
+            NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            KFNGridTrace(@"build", @"grid5-tap-late-start");
+            KFNGridReload();
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
+                KFNGridDidChange, CFSTR("com.roboa.ios26spoofer/preferences.changed"),
+                NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+            KFNInstallGridHooks(40);
+        });
     }
 }
