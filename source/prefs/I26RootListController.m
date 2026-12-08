@@ -253,7 +253,7 @@ static NSString *KFNArabicLabel(NSString *name) {
         CFSTR("kfnGridDiagnosticSnapshot"),kDomain));
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     if ([report isKindOfClass:NSDictionary.class] && [report[@"build"] isKindOfClass:NSString.class]) {
-        for (NSString *key in @[@"build",@"hook",@"enabled",@"swap",@"layout",@"editing",@"gesture",@"tap",@"drag",@"drop",@"finalize",@"move",@"refresh"]) {
+        for (NSString *key in @[@"build",@"hook",@"enabled",@"swap",@"layout",@"editing",@"gesture",@"tap",@"drag",@"drop",@"finish",@"finalize",@"move",@"refresh"]) {
             id value = report[key];
             if ([value isKindOfClass:NSString.class])
                 [lines addObject:[NSString stringWithFormat:@"%@: %@",key,value]];
