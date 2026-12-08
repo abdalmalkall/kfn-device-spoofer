@@ -452,11 +452,21 @@ static void KFNGridRefresh(UIView *list) {
             [model respondsToSelector:@selector(icons)] &&
             [model respondsToSelector:setIcons] && !KFNTransfer) {
             NSArray *icons = [model icons];
+            BOOL hasPlaceholder = NO;
             if ([icons isKindOfClass:NSArray.class]) {
+                for (id icon in icons) {
+                    if (KFNIsPlaceholder(icon)) { hasPlaceholder = YES; break; }
+                }
+            }
+            // Avoid touching the model during SpringBoard's placeholder swap;
+            // a later refresh runs once the original icon has returned.
+            if ([icons isKindOfClass:NSArray.class] && !hasPlaceholder) {
                 updatingModel = YES;
                 ((void (*)(id, SEL, id))objc_msgSend)(model, setIcons, icons);
                 updatingModel = NO;
                 KFNGridTrace(@"model", @"icons-layout-invalidated");
+            } else if (hasPlaceholder) {
+                KFNGridTrace(@"model", @"waiting-for-placeholder");
             }
         }
         SEL invalidate = NSSelectorFromString(@"setNeedsLayoutIcons");
