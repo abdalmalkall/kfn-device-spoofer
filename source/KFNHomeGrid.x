@@ -187,6 +187,7 @@ static void KFNRegisterList(UIView *list) {
 @property (nonatomic, copy) NSArray<NSString *> *cells;
 @property (nonatomic) KFNIconGridDimensions size;
 @property (nonatomic) NSUInteger candidate;
+@property (nonatomic) CFAbsoluteTime lastTargetAt;
 @property (nonatomic) BOOL returnedToModel;
 @property (nonatomic) BOOL approvedMove;
 @end
@@ -212,13 +213,19 @@ static BOOL KFNGridCommitSlots(NSDictionary<NSString *, NSNumber *> *proposed, N
     return YES;
 }
 static void KFNFinishTransfer(KFNGridTransfer *transfer) {
-    if (!transfer || transfer != KFNTransfer || !transfer.returnedToModel || !transfer.approvedMove) return;
-    KFNTransfer = nil;
+    if (!transfer || transfer != KFNTransfer || !transfer.approvedMove) return;
     UIView *list = transfer.list;
     id model = transfer.model;
     if (!KFNGridEnabled || !list || !model || KFNModel(list) != model ||
         !KFNPortrait(list) || transfer.candidate >= transfer.cells.count ||
-        transfer.cells[transfer.candidate].length) return;
+        transfer.cells[transfer.candidate].length) {
+        KFNGridTrace(@"finalize", @"drop-validation-failed");
+        KFNTransfer = nil;
+        return;
+    }
+    // Stock SpringBoard may animate a rejected drop back to the origin without
+    // sending a placeholder-replacement callback in the order we expect.
+    // Only commit once the REAL icon has returned to its source page model.
     BOOL present = NO;
     for (id icon in [model icons]) {
         if (!KFNIsPlaceholder(icon) && [transfer.identity isEqualToString:KFNGridIdentity(icon)]) {
@@ -226,13 +233,24 @@ static void KFNFinishTransfer(KFNGridTransfer *transfer) {
             break;
         }
     }
-    if (!present) return;
+    if (!present) {
+        KFNGridTrace(@"finalize", @"waiting-for-icon-return");
+        return;
+    }
+    KFNTransfer = nil;
     NSMutableDictionary *slots = [[KFNGridStorage() dictionaryForKey:KFNNativeSlots] mutableCopy];
     if (!slots) slots = [NSMutableDictionary dictionary];
     slots[transfer.identity] = @(transfer.candidate);
-    if (KFNGridCommitSlots(slots, @"drag-to-empty-cell")) {
-        KFNGridTrace(@"drop", @"native-replacement-saved");
+    BOOL saved = KFNGridCommitSlots(slots, @"drop-to-empty-cell");
+    KFNGridTrace(@"finalize", saved ? @"drop-position-saved" : @"drop-position-unchanged");
+    if (saved) {
         KFNGridRefresh(list);
+        // Allow the native return-to-origin animation to finish before one more
+        // re-layout so the visual cell follows the saved grid position.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (KFNGridEnabled && KFNModel(list) == model) KFNGridRefresh(list);
+        });
     }
     KFNGridClearDropPreview();
 }
@@ -363,9 +381,18 @@ static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
 static NSUInteger KFNCellAtPoint(UIView *list, CGPoint point, KFNIconGridDimensions size) {
     if (!size.columns || !size.rows || ![list respondsToSelector:@selector(iconLayoutRect)]) return KFNEmpty;
     CGRect rect = [list iconLayoutRect];
-    if (CGRectIsEmpty(rect) || !CGRectContainsPoint(rect, point)) return KFNEmpty;
-    NSUInteger col = (NSUInteger)((point.x - CGRectGetMinX(rect)) / CGRectGetWidth(rect) * size.columns);
-    NSUInteger row = (NSUInteger)((point.y - CGRectGetMinY(rect)) / CGRectGetHeight(rect) * size.rows);
+    if (CGRectIsEmpty(rect) || CGRectGetWidth(rect) <= 0 || CGRectGetHeight(rect) <= 0) return KFNEmpty;
+    CGFloat width = CGRectGetWidth(rect) / size.columns;
+    CGFloat height = CGRectGetHeight(rect) / size.rows;
+    // A finger slightly beyond the visual edge of the last row/column still
+    // counts as that outer cell. Never capture a point outside the list view.
+    CGRect hitRect = CGRectInset(rect, -width * 0.18, -height * 0.18);
+    if (!CGRectContainsPoint(list.bounds, point) || !CGRectContainsPoint(hitRect, point))
+        return KFNEmpty;
+    CGFloat x = fmin(CGRectGetMaxX(rect) - 0.001, fmax(CGRectGetMinX(rect), point.x));
+    CGFloat y = fmin(CGRectGetMaxY(rect) - 0.001, fmax(CGRectGetMinY(rect), point.y));
+    NSUInteger col = (NSUInteger)((x - CGRectGetMinX(rect)) / width);
+    NSUInteger row = (NSUInteger)((y - CGRectGetMinY(rect)) / height);
     if (col >= size.columns || row >= size.rows) return KFNEmpty;
     return row * size.columns + col;
 }
@@ -600,7 +627,6 @@ static void KFNGridInstallTapHandler(UIView *list) {
 - (id)replaceIcon:(id)oldIcon withIcon:(id)newIcon options:(NSUInteger)options {
     if (!KFNGridEnabled || ![NSThread isMainThread]) return %orig;
     KFNGridClearSelection();
-    KFNGridClearDropPreview();
     KFNNativePage *page = KFNPage(self);
     UIView *list = page.view;
     if (!list || !KFNPortrait(list)) return %orig;
@@ -616,6 +642,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
             transfer.cells = [page.identityAtCell copy];
             transfer.size = page.size;
             transfer.candidate = KFNEmpty;
+            transfer.lastTargetAt = 0;
             KFNTransfer = transfer;
             KFNGridTrace(@"drag", @"native-placeholder-created");
         }
@@ -628,14 +655,27 @@ static void KFNGridInstallTapHandler(UIView *list) {
     id result = %orig;
     if (ending && transfer == KFNTransfer) {
         transfer.returnedToModel = YES;
-        if (transfer.approvedMove) KFNFinishTransfer(transfer);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            if (KFNTransfer == transfer && !transfer.approvedMove) {
-                KFNTransfer = nil;
-                [list setNeedsLayout];
-            }
-        });
+        KFNGridTrace(@"drag", @"icon-returned-to-model");
+        // On many iOS 16 drags SBIconView's willEndWithOperation delegate is
+        // never called; the return of the real icon is our second observable
+        // completion signal. Only allow it for a VERY recent valid empty-cell
+        // hover on the original page.
+        BOOL recent = transfer.lastTargetAt > 0 &&
+            CFAbsoluteTimeGetCurrent() - transfer.lastTargetAt < 0.75;
+        if (!transfer.approvedMove && recent && transfer.candidate < transfer.cells.count &&
+            !transfer.cells[transfer.candidate].length && transfer.model == self) {
+            transfer.approvedMove = YES;
+            KFNGridTrace(@"drop", @"icon-return-fallback");
+        }
+        if (transfer.approvedMove) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                if (KFNTransfer == transfer) KFNFinishTransfer(transfer);
+            });
+        } else {
+            KFNGridTrace(@"finalize", @"return-without-confirmed-target");
+            KFNTransfer = nil;
+        }
     }
     return result;
 }
@@ -661,6 +701,10 @@ static void KFNGridInstallTapHandler(UIView *list) {
             KFNGridTrace(@"drag", destination == KFNEmpty ?
                 @"not-over-empty-cell" : @"empty-cell-target");
         }
+        // The native iOS drop can end without invoking SBIconView's finish
+        // callback; record when this target was actually observed so that the
+        // placeholder-return fallback cannot commit an old hover location.
+        transfer.lastTargetAt = destination == KFNEmpty ? 0 : CFAbsoluteTimeGetCurrent();
         if (destination != KFNEmpty) return YES;
     }
     return allowed;
@@ -669,22 +713,55 @@ static void KFNGridInstallTapHandler(UIView *list) {
 %hook SBIconView
 - (void)dragInteraction:(UIDragInteraction *)interaction session:(id<UIDragSession>)session willEndWithOperation:(UIDropOperation)operation {
     KFNGridTransfer *transfer = KFNTransfer;
-    if (transfer && KFNGridEnabled && operation == UIDropOperationMove &&
-        session.items.count == 1 && transfer.candidate < transfer.cells.count) {
-        transfer.approvedMove = YES;
-    } else if (transfer) {
-        KFNTransfer = nil;
+    BOOL valid = NO;
+    if (transfer) KFNGridTrace(@"finish", @"delegate-invoked");
+    if (transfer && KFNGridEnabled && transfer.list && transfer.model &&
+        session.items.count == 1 && KFNGridIsRoot(transfer.list) &&
+        KFNPortrait(transfer.list) && KFNModel(transfer.list) == transfer.model &&
+        transfer.candidate < transfer.cells.count &&
+        !transfer.cells[transfer.candidate].length &&
+        (operation == UIDropOperationMove || operation == UIDropOperationCancel)) {
+        // The exact cell at release must still match the green target. This
+        // avoids saving an aborted drag that left the page or entered the Dock.
+        NSUInteger endCell = KFNCellAtPoint(transfer.list,
+                                           [session locationInView:transfer.list],
+                                           transfer.size);
+        NSUInteger sourceCell = [transfer.cells indexOfObject:transfer.identity];
+        valid = endCell == transfer.candidate && endCell != sourceCell;
+    }
+    if (transfer) {
+        transfer.approvedMove = valid;
+        if (valid) {
+            KFNGridTrace(@"finish", @"delegate-confirmed-target");
+            // On iOS 16 native drop often reports Cancel despite a valid empty
+            // KFN cell. The native icon returns home; KFN commits its custom
+            // saved position after that return, independently of the operation.
+            KFNGridTrace(@"drop", operation == UIDropOperationCancel ?
+                @"custom-drop-requested" : @"native-drop-requested");
+        } else {
+            KFNGridTrace(@"drop", @"drop-target-not-confirmed");
+            KFNGridTrace(@"finish", @"delegate-rejected-target");
+            KFNTransfer = nil;
+        }
     }
     %orig;
     KFNGridClearDropPreview();
-    if (!transfer) return;
-    if (transfer.approvedMove) KFNFinishTransfer(transfer);
-    [transfer.list setNeedsLayout];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+    if (!valid || !transfer) return;
+    UIView *list = transfer.list;
+    // Retry briefly when native SpringBoard has not restored the real icon
+    // yet. Each attempt verifies the same transfer token and icon identity.
+    for (NSNumber *delay in @[@0.18, @0.65, @1.20]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (KFNTransfer == transfer) KFNFinishTransfer(transfer);
+        });
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.55 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         if (KFNTransfer == transfer) {
+            KFNGridTrace(@"finalize", @"real-icon-not-restored");
             KFNTransfer = nil;
-            [transfer.list setNeedsLayout];
+            KFNGridRefresh(list);
         }
     });
 }
@@ -717,7 +794,7 @@ static void KFNInstallGridHooks(NSUInteger retriesLeft) {
         if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"] ||
             NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
         dispatch_async(dispatch_get_main_queue(), ^{
-            KFNGridTrace(@"build", @"grid7-smart-layout");
+            KFNGridTrace(@"build", @"grid8-drop-return-fallback");
             KFNGridReload();
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
                 KFNGridDidChange, CFSTR("com.roboa.ios26spoofer/preferences.changed"),

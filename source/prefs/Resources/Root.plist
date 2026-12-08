@@ -4,7 +4,7 @@
 <dict>
 <key>items</key>
 <array>
-    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>ترتيب الأيقونات</string><key>footerText</key><string>نظام ترتيب ذكي تجريبي لـ iOS 16. في وضع تحرير الشاشة: اسحب أيقونة إلى خانة فاضية أو اختر أيقونة ثم اضغط خانة أخرى. مع التبديل الذكي، الضغط على أيقونتين ينقل كل واحدة مكان الثانية. زر التراجع يسترجع آخر حركة. صفحات الودجات والـ Dock غير مدعومة حاليا.</string></dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>ترتيب الأيقونات</string><key>footerText</key><string>Grid 8 على iOS 16: إذا ظهر الإطار الأخضر وقت السحب اترك الأيقونة داخل الخانة، وسيحفظ KFN موقعها حتى لو أعاد iOS الأيقونة أولا لمكانها. يمكنك أيضا تحديد أيقونة ثم الضغط على خانة فاضية أو تبديل أيقونتين. زر التراجع يسترجع آخر حركة. الصفحات التي فيها ودجات والـ Dock غير مدعومة حاليا.</string></dict>
     <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>ترك فراغات بين الأيقونات</string><key>key</key><string>kfnHomeGridEnabled</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><false/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>
     <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>التبديل الذكي بين أيقونتين</string><key>key</key><string>kfnHomeGridSmartSwap</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><true/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>
     <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>تراجع عن آخر حركة</string><key>action</key><string>undoLastGridMove</string></dict>
