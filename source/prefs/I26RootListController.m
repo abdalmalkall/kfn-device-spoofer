@@ -23,6 +23,14 @@ static NSString *KFNGet(CFStringRef key, NSString *fallback) {
     return result;
 }
 
+static void KFNNotifyGridPositionsChanged(void) {
+    NSString *token = [NSUUID UUID].UUIDString;
+    CFPreferencesSetAppValue(CFSTR("kfnGridRefreshToken"), (__bridge CFStringRef)token, kDomain);
+    CFPreferencesAppSynchronize(kDomain);
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+        kNotification, NULL, NULL, YES);
+}
+
 static void KFNSave(CFStringRef key, NSString *value) {
     CFPreferencesSetAppValue(key, (__bridge CFStringRef)value, kDomain);
     CFPreferencesAppSynchronize(kDomain);
@@ -208,18 +216,35 @@ static NSString *KFNArabicLabel(NSString *name) {
 
 - (void)resetGridPositions {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"استعادة ترتيب الأيقونات"
-        message:@"سيتم حذف مواقع KFN المخصصة فقط. ترتيب iOS الأصلي سيبقى محفوظا. بعد الاستعادة اضغط تطبيق / Respring."
+        message:@"سيتم حذف مواقع KFN المخصصة فقط. ترتيب iOS الأصلي سيبقى محفوظا."
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"إلغاء" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"استعادة" style:UIAlertActionStyleDestructive
         handler:^(__unused UIAlertAction *action) {
             NSUserDefaults *grid = [[NSUserDefaults alloc] initWithSuiteName:@"com.roboa.ios26spoofer.homegrid"];
             [grid removeObjectForKey:@"nativePortraitSlots"];
+            [grid removeObjectForKey:@"nativePortraitSlotsUndo"];
             [grid synchronize];
-            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                kNotification, NULL, NULL, YES);
+            KFNNotifyGridPositionsChanged();
         }]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)undoLastGridMove {
+    NSUserDefaults *grid = [[NSUserDefaults alloc] initWithSuiteName:@"com.roboa.ios26spoofer.homegrid"];
+    [grid synchronize];
+    NSDictionary *previous = [grid dictionaryForKey:@"nativePortraitSlotsUndo"];
+    if (!previous) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"التراجع عن آخر حركة"
+            message:@"ما في حركة محفوظة للتراجع عنها." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"موافق" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    [grid setObject:previous forKey:@"nativePortraitSlots"];
+    [grid removeObjectForKey:@"nativePortraitSlotsUndo"];
+    [grid synchronize];
+    KFNNotifyGridPositionsChanged();
 }
 
 - (void)showGridDiagnostic {
@@ -228,7 +253,7 @@ static NSString *KFNArabicLabel(NSString *name) {
         CFSTR("kfnGridDiagnosticSnapshot"),kDomain));
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     if ([report isKindOfClass:NSDictionary.class] && [report[@"build"] isKindOfClass:NSString.class]) {
-        for (NSString *key in @[@"build",@"hook",@"enabled",@"layout",@"editing",@"gesture",@"tap",@"drag",@"drop",@"refresh"]) {
+        for (NSString *key in @[@"build",@"hook",@"enabled",@"swap",@"layout",@"editing",@"gesture",@"tap",@"drag",@"drop",@"move",@"refresh"]) {
             id value = report[key];
             if ([value isKindOfClass:NSString.class])
                 [lines addObject:[NSString stringWithFormat:@"%@: %@",key,value]];
