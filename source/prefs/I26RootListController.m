@@ -206,13 +206,29 @@ static NSString *KFNArabicLabel(NSString *name) {
 }
 
 
+- (void)resetGridPositions {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"استعادة ترتيب الأيقونات"
+        message:@"سيتم حذف مواقع KFN المخصصة فقط. ترتيب iOS الأصلي سيبقى محفوظا. بعد الاستعادة اضغط تطبيق / Respring."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"إلغاء" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"استعادة" style:UIAlertActionStyleDestructive
+        handler:^(__unused UIAlertAction *action) {
+            NSUserDefaults *grid = [[NSUserDefaults alloc] initWithSuiteName:@"com.roboa.ios26spoofer.homegrid"];
+            [grid removeObjectForKey:@"nativePortraitSlots"];
+            [grid synchronize];
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                kNotification, NULL, NULL, YES);
+        }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)showGridDiagnostic {
     CFPreferencesAppSynchronize(kDomain);
     NSDictionary *report = CFBridgingRelease(CFPreferencesCopyAppValue(
         CFSTR("kfnGridDiagnosticSnapshot"),kDomain));
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    if ([report isKindOfClass:NSDictionary.class] && [report[@"build"] isEqual:@"grid2-diag1"]) {
-        for (NSString *key in @[@"build",@"hook",@"enabled",@"lifecycle",@"layout",@"editing",@"touch",@"gesture",@"tap",@"drop"]) {
+    if ([report isKindOfClass:NSDictionary.class] && [report[@"build"] isKindOfClass:NSString.class]) {
+        for (NSString *key in @[@"build",@"hook",@"enabled",@"layout",@"editing",@"gesture",@"tap",@"drag",@"drop",@"refresh"]) {
             id value = report[key];
             if ([value isKindOfClass:NSString.class])
                 [lines addObject:[NSString stringWithFormat:@"%@: %@",key,value]];

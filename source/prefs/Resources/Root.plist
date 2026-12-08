@@ -4,8 +4,9 @@
 <dict>
 <key>items</key>
 <array>
-    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>ترتيب الأيقونات</string><key>footerText</key><string>تجريبي على iOS 16. فعّل الخيار واعمل Respring. ادخل وضع تعديل الشاشة الرئيسية. اضغط الأيقونة ثم الخانة الفاضية، أو اسحب بإصبعين. ما بيكتب على ترتيب iOS الأصلي. جرّبه على صفحة بدون ودجات.</string></dict>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>ترتيب الأيقونات</string><key>footerText</key><string>ميزة تجريبية على iOS 16: بعد التفعيل وRespring، افتح تعديل الشاشة الرئيسية. اسحب الأيقونة واتركها في خانة فاضية، أو اضغط أيقونة ثم اضغط خانة فاضية. تقدر تترك خانات وصفوف فارغة. لا يغيّر ترتيب iOS الأصلي؛ حاليا على صفحات بدون ودجات، وليس الـ Dock.</string></dict>
     <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>ترك فراغات بين الأيقونات</string><key>key</key><string>kfnHomeGridEnabled</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><false/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>
+    <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>استعادة مواقع الأيقونات الأصلية</string><key>action</key><string>resetGridPositions</string></dict>
     <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>فحص ترتيب الأيقونات</string><key>action</key><string>showGridDiagnostic</string></dict>
     <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>General</string><key>footerText</key><string>Choose the settings language and apply changes.</string></dict>
     <dict>
