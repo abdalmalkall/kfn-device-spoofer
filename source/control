@@ -1,8 +1,8 @@
 Package: com.roboa.ios26spoofer
 Name: KFN Device Spoofer
-Version: 1.5.1~grid4
+Version: 1.5.1~grid5
 Architecture: iphoneos-arm64
-Description: KFN single circular battery ring, no duplicates, stable USB charge and Arabic lock screen.
+Description: KFN home-grid tap placement (experimental), circular battery, Arabic lock screen.
 Maintainer: RoboA
 Author: RoboA
 Section: Tweaks
