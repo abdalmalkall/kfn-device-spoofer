@@ -689,7 +689,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
 // when iOS 16 omits SBIconView's drag-end callbacks after a rejected drop.
 %hook UIApplication
 - (void)sendEvent:(UIEvent *)event {
-    if ([NSThread isMainThread] && KFNGridTransfer && KFNGridEnabled &&
+    if ([NSThread isMainThread] && KFNTransfer && KFNGridEnabled &&
         event.type == UIEventTypeTouches) {
         KFNGridTransfer *transfer = KFNTransfer;
         UIView *list = transfer.list;
