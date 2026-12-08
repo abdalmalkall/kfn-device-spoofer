@@ -31,6 +31,8 @@ static __weak UIView *KFNGridSelectedList;
 static NSString *KFNGridSelectedIdentity;
 static UIView *KFNGridSelectionOutline;
 static void KFNGridClearSelection(void);
+static void KFNGridRefresh(UIView *list);
+
 
 // Bounded diagnostic snapshot: no icon names, identifiers, or saved placements.
 static NSMutableDictionary<NSString *, NSString *> *KFNGridTraceSnapshot;
@@ -126,7 +128,12 @@ static KFNNativePage *KFNPage(id model) {
     return model ? objc_getAssociatedObject(model, KFNRootListKey) : nil;
 }
 static BOOL KFNPortrait(UIView *list) {
-    return list.window.windowScene.interfaceOrientation == UIInterfaceOrientationPortrait;
+    UIInterfaceOrientation orientation = list.window.windowScene.interfaceOrientation;
+    if (UIInterfaceOrientationIsPortrait(orientation)) return YES;
+    if (UIInterfaceOrientationIsLandscape(orientation)) return NO;
+    // SpringBoard may report Unknown when it first builds icon pages after a respring.
+    CGRect bounds = list.window ? list.window.bounds : UIScreen.mainScreen.bounds;
+    return CGRectGetWidth(bounds) > 0 && CGRectGetHeight(bounds) > CGRectGetWidth(bounds);
 }
 static id KFNModel(UIView *list) {
     return [list respondsToSelector:@selector(model)] ? [list model] : nil;
@@ -191,8 +198,9 @@ static void KFNFinishTransfer(KFNGridTransfer *transfer) {
     if (!slots) slots = [NSMutableDictionary dictionary];
     slots[transfer.identity] = @(transfer.candidate);
     [KFNGridStorage() setObject:slots forKey:KFNNativeSlots];
+    [KFNGridStorage() synchronize];
     KFNGridTrace(@"drop", @"native-replacement-saved");
-    [list setNeedsLayout];
+    KFNGridRefresh(list);
 }
 
 static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
@@ -211,10 +219,16 @@ static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
     }
     KFNIconGridDimensions actual = [info gridSize];
     if (size.columns != actual.columns || size.rows != actual.rows ||
-        size.columns < 2 || size.columns > 8 || size.rows < 2 || size.rows > 10) return;
+        size.columns < 2 || size.columns > 8 || size.rows < 2 || size.rows > 10) {
+        KFNGridTrace(@"layout", @"unsupported-grid-size");
+        return;
+    }
     NSUInteger count = (NSUInteger)size.columns * size.rows;
     NSArray *icons = [model icons];
-    if (icons.count > count || !icons.count) return;
+    if (icons.count > count || !icons.count) {
+        KFNGridTrace(@"layout", @"empty-or-overfull-page");
+        return;
+    }
     NSMutableArray<NSNumber *> *base = [NSMutableArray arrayWithCapacity:count];
     NSMutableArray<NSString *> *names = [NSMutableArray arrayWithCapacity:icons.count];
     NSMutableSet *unique = [NSMutableSet set];
@@ -223,7 +237,10 @@ static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
         BOOL temporary = placeholder && [icon isKindOfClass:placeholder];
         BOOL tracked = temporary && KFNTransfer.model == model && KFNTransfer.placeholder == icon;
         NSString *identity = tracked ? KFNTransfer.identity : KFNGridIdentity(icon);
-        if (!identity || (temporary && !tracked) || [unique containsObject:identity]) return;
+        if (!identity || (temporary && !tracked) || [unique containsObject:identity]) {
+            KFNGridTrace(@"layout", @"placeholder-or-identity-unsupported");
+            return;
+        }
         [names addObject:identity];
         [unique addObject:identity];
     }
@@ -238,7 +255,10 @@ static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
         [seen addIndex:index];
         [base addObject:@(index)];
     }
-    if (seen.count != icons.count) return;
+    if (seen.count != icons.count) {
+        KFNGridTrace(@"layout", @"native-grid-missing-icons");
+        return;
+    }
 
     // Place saved icons first. Stock iOS may consider a visibly empty custom
     // cell occupied, so checking the original map would lose the placement.
@@ -276,7 +296,10 @@ static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
         map[cell] = @(index);
         [placed addIndex:index];
     }
-    if (placed.count != icons.count) return;
+    if (placed.count != icons.count) {
+        KFNGridTrace(@"layout", @"native-grid-not-all-placed");
+        return;
+    }
     if (![map isEqualToArray:base]) {
         [info clearAllIconAndGridCellIndexes];
         for (NSUInteger cell = 0; cell < count; cell++) {
@@ -312,6 +335,25 @@ static void KFNGridClearSelection(void) {
     KFNGridSelectedList = nil;
 }
 
+// Layout invalidation must reach the icon layout, not only UIView's layer layout.
+// Work is scheduled outside of the active drop/layout call to avoid recursion.
+static void KFNGridRefresh(UIView *list) {
+    if (!list) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (![list respondsToSelector:@selector(layoutIconsIfNeeded)]) return;
+        SEL invalidate = NSSelectorFromString(@"setNeedsLayoutIcons");
+        if ([list respondsToSelector:invalidate])
+            ((void (*)(id, SEL))objc_msgSend)(list, invalidate);
+        [list setNeedsLayout];
+        SEL layoutNow = NSSelectorFromString(@"layoutIconsNow");
+        if ([list respondsToSelector:layoutNow])
+            ((void (*)(id, SEL))objc_msgSend)(list, layoutNow);
+        else
+            ((void (*)(id, SEL))objc_msgSend)(list, @selector(layoutIconsIfNeeded));
+        KFNGridTrace(@"refresh", @"icons-relayout-requested");
+    });
+}
+
 static BOOL KFNGridIsEditingList(UIView *list) {
     if (KFNGridEditing) return YES;
     SEL editing = @selector(isEditing);
@@ -321,6 +363,8 @@ static BOOL KFNGridIsEditingList(UIView *list) {
     SEL shared = NSSelectorFromString(@"sharedInstance");
     if (![controllerClass respondsToSelector:shared]) return NO;
     id controller = ((id (*)(id, SEL))objc_msgSend)(controllerClass, shared);
+    if ([controller respondsToSelector:editing])
+        return ((BOOL (*)(id, SEL))objc_msgSend)(controller, editing);
     SEL getter = NSSelectorFromString(@"iconManager");
     if (![controller respondsToSelector:getter]) return NO;
     id manager = ((id (*)(id, SEL))objc_msgSend)(controller, getter);
@@ -404,8 +448,7 @@ static void KFNGridShowSelection(UIView *list, NSUInteger cell, KFNIconGridDimen
     [KFNGridStorage() synchronize];
     KFNGridClearSelection();
     KFNGridTrace(@"tap", @"empty-cell-saved");
-    [list setNeedsLayout];
-    [list layoutIfNeeded];
+    KFNGridRefresh(list);
 }
 @end
 
@@ -417,7 +460,8 @@ static void KFNGridInstallTapHandler(UIView *list) {
     handler.list = list;
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:handler action:@selector(tap:)];
     tap.delegate = handler;
-    tap.cancelsTouchesInView = YES;
+    // Don't steal touches from SpringBoard's own drag-and-drop controls.
+    tap.cancelsTouchesInView = NO;
     tap.numberOfTapsRequired = 1;
     [list addGestureRecognizer:tap];
     objc_setAssociatedObject(list, KFNTapHandlerKey, handler, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -465,8 +509,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
     KFNGridTransfer *transfer = KFNTransfer;
     if (!KFNIsPlaceholder(oldIcon) && KFNIsPlaceholder(newIcon)) {
         NSString *identity = KFNGridIdentity(oldIcon);
-        if (identity && [page.identityAtCell containsObject:identity] &&
-            KFNPlaceholderMatches(newIcon, identity)) {
+        if (identity && [page.identityAtCell containsObject:identity]) {
             transfer = [KFNGridTransfer new];
             transfer.model = self;
             transfer.list = list;
@@ -479,7 +522,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
             KFNGridTrace(@"drag", @"native-placeholder-created");
         }
     } else if (transfer.model == self && oldIcon == transfer.placeholder &&
-               KFNPlaceholderMatches(newIcon, transfer.identity)) {
+               KFNIsPlaceholder(newIcon)) {
         transfer.placeholder = newIcon;
     }
     BOOL ending = transfer.model == self && oldIcon == transfer.placeholder &&
@@ -503,12 +546,23 @@ static void KFNGridInstallTapHandler(UIView *list) {
 - (BOOL)iconManager:(id)manager canAcceptDropInSession:(id<UIDropSession>)session inIconListView:(UIView *)list {
     BOOL allowed = %orig;
     KFNGridTransfer *transfer = KFNTransfer;
-    if (transfer && !transfer.returnedToModel && !transfer.approvedMove) {
-        transfer.candidate = KFNEmpty;
-        if (allowed && transfer.list == list && session.items.count == 1) {
+    if (KFNGridEnabled && transfer && !transfer.returnedToModel && !transfer.approvedMove) {
+        // Stock iOS can reject an otherwise empty destination because it tries
+        // to compact icons toward the start of a page. Treat a genuine empty
+        // root cell on the SAME page as a valid local move.
+        NSUInteger destination = KFNEmpty;
+        if (transfer.list == list && KFNGridIsRoot(list) &&
+            KFNPortrait(list) && session.items.count == 1) {
             NSUInteger cell = KFNCellAtPoint(list, [session locationInView:list], transfer.size);
-            if (cell < transfer.cells.count && !transfer.cells[cell].length) transfer.candidate = cell;
+            if (cell < transfer.cells.count && !transfer.cells[cell].length)
+                destination = cell;
         }
+        if (transfer.candidate != destination) {
+            transfer.candidate = destination;
+            KFNGridTrace(@"drag", destination == KFNEmpty ?
+                @"not-over-empty-cell" : @"empty-cell-target");
+        }
+        if (destination != KFNEmpty) return YES;
     }
     return allowed;
 }
@@ -563,12 +617,12 @@ static void KFNInstallGridHooks(NSUInteger retriesLeft) {
         if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"] ||
             NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
         dispatch_async(dispatch_get_main_queue(), ^{
-            KFNGridTrace(@"build", @"grid5-tap-late-start");
+            KFNGridTrace(@"build", @"grid6-free-placement");
             KFNGridReload();
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
                 KFNGridDidChange, CFSTR("com.roboa.ios26spoofer/preferences.changed"),
                 NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
-            KFNInstallGridHooks(40);
+            KFNInstallGridHooks(80);
         });
     }
 }
