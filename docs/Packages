@@ -430,3 +430,21 @@ Name: KFN Device Spoofer
 Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
 Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/depiction.html
 
+Package: com.roboa.ios26spoofer
+Version: 1.5.1~grid9
+Architecture: iphoneos-arm64
+Maintainer: RoboA
+Installed-Size: 312
+Depends: mobilesubstrate, preferenceloader
+Filename: debs/com.roboa.ios26spoofer_1.5.1~grid9_iphoneos-arm64.deb
+Size: 66204
+MD5sum: dffa9e66fd2a1b005560e895896e8083
+SHA1: 13cca76a64d4e78fa919687d741d20ccb1eab9bb
+SHA256: 90f282abf1630af405cc5bfb4baa690c2da52394fec4f8d2201df8bc74d69f7c
+Section: Tweaks
+Description: KFN virtual icon placement with direct touch-release saving (experimental), undo, battery ring and lock screen.
+Author: RoboA
+Name: KFN Device Spoofer
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/depiction.html
+
