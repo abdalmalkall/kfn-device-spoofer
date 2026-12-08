@@ -140,6 +140,58 @@ static void KFNRegisterList(UIView *list) {
     page.view = list;
 }
 
+
+@interface NSObject (KFNPlaceholderReference)
+- (id)referencedIcon;
+@end
+
+@interface KFNGridTransfer : NSObject
+@property (nonatomic, weak) id model;
+@property (nonatomic, weak) UIView *list;
+@property (nonatomic, strong) id placeholder;
+@property (nonatomic, copy) NSString *identity;
+@property (nonatomic, copy) NSArray<NSString *> *cells;
+@property (nonatomic) KFNIconGridDimensions size;
+@property (nonatomic) NSUInteger candidate;
+@property (nonatomic) BOOL returnedToModel;
+@property (nonatomic) BOOL approvedMove;
+@end
+@implementation KFNGridTransfer
+@end
+static KFNGridTransfer *KFNTransfer;
+
+static BOOL KFNIsPlaceholder(id icon) {
+    Class kind = NSClassFromString(@"SBPlaceholderIcon");
+    return kind && [icon isKindOfClass:kind];
+}
+static BOOL KFNPlaceholderMatches(id token, NSString *identity) {
+    return KFNIsPlaceholder(token) && [token respondsToSelector:@selector(referencedIcon)] &&
+        [identity isEqualToString:KFNGridIdentity([token referencedIcon])];
+}
+static void KFNFinishTransfer(KFNGridTransfer *transfer) {
+    if (!transfer || transfer != KFNTransfer || !transfer.returnedToModel || !transfer.approvedMove) return;
+    KFNTransfer = nil;
+    UIView *list = transfer.list;
+    id model = transfer.model;
+    if (!KFNGridEnabled || !list || !model || KFNModel(list) != model ||
+        !KFNPortrait(list) || transfer.candidate >= transfer.cells.count ||
+        transfer.cells[transfer.candidate].length) return;
+    BOOL present = NO;
+    for (id icon in [model icons]) {
+        if (!KFNIsPlaceholder(icon) && [transfer.identity isEqualToString:KFNGridIdentity(icon)]) {
+            present = YES;
+            break;
+        }
+    }
+    if (!present) return;
+    NSMutableDictionary *slots = [[KFNGridStorage() dictionaryForKey:KFNNativeSlots] mutableCopy];
+    if (!slots) slots = [NSMutableDictionary dictionary];
+    slots[transfer.identity] = @(transfer.candidate);
+    [KFNGridStorage() setObject:slots forKey:KFNNativeSlots];
+    KFNGridTrace(@"drop", @"native-replacement-saved");
+    [list setNeedsLayout];
+}
+
 static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
     KFNNativePage *page = KFNPage(model);
     UIView *list = page.view;
@@ -165,9 +217,10 @@ static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
     NSMutableSet *unique = [NSMutableSet set];
     Class placeholder = NSClassFromString(@"SBPlaceholderIcon");
     for (id icon in icons) {
-        NSString *identity = KFNGridIdentity(icon);
-        if (!identity || (placeholder && [icon isKindOfClass:placeholder]) ||
-            [unique containsObject:identity]) return;
+        BOOL temporary = placeholder && [icon isKindOfClass:placeholder];
+        BOOL tracked = temporary && KFNTransfer.model == model && KFNTransfer.placeholder == icon;
+        NSString *identity = tracked ? KFNTransfer.identity : KFNGridIdentity(icon);
+        if (!identity || (temporary && !tracked) || [unique containsObject:identity]) return;
         [names addObject:identity];
         [unique addObject:identity];
     }
@@ -189,7 +242,9 @@ static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
     for (NSUInteger original = 0; original < count; original++) {
         NSUInteger index = base[original].unsignedIntegerValue;
         if (index == KFNEmpty) continue;
-        NSNumber *wanted = saved[names[index]];
+        BOOL inTransit = KFNTransfer.model == model && KFNTransfer.placeholder == icons[index];
+        NSNumber *wanted = inTransit && KFNTransfer.candidate < count ?
+            @(KFNTransfer.candidate) : saved[names[index]];
         if (![wanted isKindOfClass:NSNumber.class]) continue;
         NSUInteger cell = wanted.unsignedIntegerValue;
         if (cell >= count || cell == original || map[cell].unsignedIntegerValue != KFNEmpty) continue;
@@ -213,24 +268,6 @@ static void KFNNativeRemap(id model, id info, KFNIconGridDimensions size) {
     KFNGridTrace(@"layout", @"native-grid-ready");
 }
 
-static __weak UIView *KFNDragList;
-static NSString *KFNDragIdentity;
-static NSArray<NSString *> *KFNDragCells;
-static KFNIconGridDimensions KFNDragSize;
-static NSUInteger KFNDropCell = NSUIntegerMax;
-
-static UIView *KFNListContaining(UIView *iconView) {
-    Class cls = NSClassFromString(@"SBIconListView");
-    for (UIView *view = iconView.superview; view; view = view.superview)
-        if ([view isKindOfClass:cls]) return KFNGridIsRoot(view) ? view : nil;
-    return nil;
-}
-static void KFNClearDrag(void) {
-    KFNDragList = nil;
-    KFNDragIdentity = nil;
-    KFNDragCells = nil;
-    KFNDropCell = KFNEmpty;
-}
 static NSUInteger KFNCellAtPoint(UIView *list, CGPoint point, KFNIconGridDimensions size) {
     if (!size.columns || !size.rows || ![list respondsToSelector:@selector(iconLayoutRect)]) return KFNEmpty;
     CGRect rect = [list iconLayoutRect];
@@ -252,70 +289,88 @@ static NSUInteger KFNCellAtPoint(UIView *list, CGPoint point, KFNIconGridDimensi
     %orig;
 }
 %end
+
 %hook SBIconListModel
 - (id)gridCellInfoForGridSize:(KFNIconGridDimensions)size options:(NSUInteger)options {
     id info = %orig;
     if ([NSThread isMainThread]) KFNNativeRemap(self, info, size);
     return info;
 }
+- (id)replaceIcon:(id)oldIcon withIcon:(id)newIcon options:(NSUInteger)options {
+    if (!KFNGridEnabled || ![NSThread isMainThread]) return %orig;
+    KFNNativePage *page = KFNPage(self);
+    UIView *list = page.view;
+    if (!list || !KFNPortrait(list)) return %orig;
+    KFNGridTransfer *transfer = KFNTransfer;
+    if (!KFNIsPlaceholder(oldIcon) && KFNIsPlaceholder(newIcon)) {
+        NSString *identity = KFNGridIdentity(oldIcon);
+        if (identity && [page.identityAtCell containsObject:identity] &&
+            KFNPlaceholderMatches(newIcon, identity)) {
+            transfer = [KFNGridTransfer new];
+            transfer.model = self;
+            transfer.list = list;
+            transfer.placeholder = newIcon;
+            transfer.identity = identity;
+            transfer.cells = [page.identityAtCell copy];
+            transfer.size = page.size;
+            transfer.candidate = KFNEmpty;
+            KFNTransfer = transfer;
+            KFNGridTrace(@"drag", @"native-placeholder-created");
+        }
+    } else if (transfer.model == self && oldIcon == transfer.placeholder &&
+               KFNPlaceholderMatches(newIcon, transfer.identity)) {
+        transfer.placeholder = newIcon;
+    }
+    BOOL ending = transfer.model == self && oldIcon == transfer.placeholder &&
+        !KFNIsPlaceholder(newIcon) && [transfer.identity isEqualToString:KFNGridIdentity(newIcon)];
+    id result = %orig;
+    if (ending && transfer == KFNTransfer) {
+        transfer.returnedToModel = YES;
+        if (transfer.approvedMove) KFNFinishTransfer(transfer);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (KFNTransfer == transfer && !transfer.approvedMove) {
+                KFNTransfer = nil;
+                [list setNeedsLayout];
+            }
+        });
+    }
+    return result;
+}
 %end
 %hook SBIconController
 - (BOOL)iconManager:(id)manager canAcceptDropInSession:(id<UIDropSession>)session inIconListView:(UIView *)list {
     BOOL allowed = %orig;
-    if (KFNDragIdentity) {
-        KFNDropCell = KFNEmpty;
-        if (allowed && KFNDragList == list && session.items.count == 1) {
-            NSUInteger cell = KFNCellAtPoint(list, [session locationInView:list], KFNDragSize);
-            if (cell < KFNDragCells.count && !KFNDragCells[cell].length) {
-                KFNDropCell = cell;
-                KFNGridTrace(@"drag", @"native-empty-cell-captured");
-            }
+    KFNGridTransfer *transfer = KFNTransfer;
+    if (transfer && !transfer.returnedToModel && !transfer.approvedMove) {
+        transfer.candidate = KFNEmpty;
+        if (allowed && transfer.list == list && session.items.count == 1) {
+            NSUInteger cell = KFNCellAtPoint(list, [session locationInView:list], transfer.size);
+            if (cell < transfer.cells.count && !transfer.cells[cell].length) transfer.candidate = cell;
         }
     }
     return allowed;
 }
 %end
 %hook SBIconView
-- (void)dragInteraction:(UIDragInteraction *)interaction sessionWillBegin:(id<UIDragSession>)session {
-    KFNClearDrag();
-    if (KFNGridEnabled && session.items.count == 1) {
-        UIView *view = (UIView *)self;
-        UIView *list = KFNListContaining(view);
-        KFNNativePage *page = KFNPage(KFNModel(list));
-        NSString *identity = KFNGridIdentity(KFNGridIcon(view));
-        if (list && KFNPortrait(list) && identity && [page.identityAtCell containsObject:identity]) {
-            KFNDragList = list;
-            KFNDragIdentity = identity;
-            KFNDragCells = [page.identityAtCell copy];
-            KFNDragSize = page.size;
-            KFNGridTrace(@"drag", @"native-start");
-        }
+- (void)dragInteraction:(UIDragInteraction *)interaction session:(id<UIDragSession>)session willEndWithOperation:(UIDropOperation)operation {
+    KFNGridTransfer *transfer = KFNTransfer;
+    if (transfer && KFNGridEnabled && operation == UIDropOperationMove &&
+        session.items.count == 1 && transfer.candidate < transfer.cells.count) {
+        transfer.approvedMove = YES;
+    } else if (transfer) {
+        KFNTransfer = nil;
     }
     %orig;
-}
-- (void)dragInteraction:(UIDragInteraction *)interaction session:(id<UIDragSession>)session willEndWithOperation:(UIDropOperation)operation {
-    UIView *list = KFNDragList;
-    id model = KFNModel(list);
-    NSString *identity = KFNDragIdentity;
-    BOOL canCommit = KFNGridEnabled && operation == UIDropOperationMove &&
-        list && KFNPortrait(list) && session.items.count == 1;
-    NSUInteger cell = canCommit ? KFNDropCell : KFNEmpty;
-    BOOL isEmpty = cell < KFNDragCells.count && !KFNDragCells[cell].length;
-    KFNClearDrag();
-    %orig;
-    if (!identity || !isEmpty || !model) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (!KFNGridEnabled || KFNModel(list) != model || !KFNPortrait(list)) return;
-        NSArray *icons = [model respondsToSelector:@selector(icons)] ? [model icons] : nil;
-        BOOL present = NO;
-        for (id icon in icons)
-            if ([identity isEqualToString:KFNGridIdentity(icon)]) { present = YES; break; }
-        if (!present) return;
-        NSMutableDictionary *slots = [[KFNGridStorage() dictionaryForKey:KFNNativeSlots] mutableCopy] ?: [NSMutableDictionary dictionary];
-        slots[identity] = @(cell);
-        [KFNGridStorage() setObject:slots forKey:KFNNativeSlots];
-        KFNGridTrace(@"drop", @"native-slot-saved");
-        [list setNeedsLayout];
+    if (!transfer) return;
+    if (transfer.approvedMove) KFNFinishTransfer(transfer);
+    [transfer.list setNeedsLayout];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        if (KFNTransfer == transfer) {
+            KFNTransfer = nil;
+            [transfer.list setNeedsLayout];
+        }
     });
 }
 %end
@@ -324,7 +379,7 @@ static NSUInteger KFNCellAtPoint(UIView *list, CGPoint point, KFNIconGridDimensi
 %ctor {
     @autoreleasepool {
         if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
-        KFNGridTrace(@"build",@"grid3-drop-capture");
+        KFNGridTrace(@"build",@"grid4-placeholder");
         if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) { KFNGridTrace(@"hook",@"unsupported-os"); return; }
         if (!NSClassFromString(@"SBIconListView") || !NSClassFromString(@"SBIconListModel") ||
             !NSClassFromString(@"SBIconView") || !NSClassFromString(@"SBIconController")) { KFNGridTrace(@"hook",@"list-class-not-loaded-in-constructor"); return; }
