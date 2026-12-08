@@ -2,7 +2,7 @@ name: Build and publish KFN Device Spoofer
 
 on:
   push:
-    branches: [main, kfn-battery-statusbar, kfn-home-grid, kfn-grid-interaction, kfn-grid-drop-capture, kfn-grid-placeholder, kfn-grid-late-start, kfn-grid-tap-v5, kfn-grid-smart-v7, kfn-grid-dropfix-v8, kfn-grid-gesture-v9]
+    branches: [main, kfn-battery-statusbar, kfn-home-grid, kfn-grid-interaction, kfn-grid-drop-capture, kfn-grid-placeholder, kfn-grid-late-start, kfn-grid-tap-v5, kfn-grid-smart-v7, kfn-grid-dropfix-v8, kfn-grid-gesture-v9, kfn-grid-release-v10]
     paths:
       - "source/**"
       - "scripts/update_apt.py"

@@ -188,6 +188,7 @@ static void KFNRegisterList(UIView *list) {
 @property (nonatomic) KFNIconGridDimensions size;
 @property (nonatomic) NSUInteger candidate;
 @property (nonatomic) CFAbsoluteTime lastTargetAt;
+@property (nonatomic, weak) id<UIDropSession> dropSession;
 @property (nonatomic) BOOL returnedToModel;
 @property (nonatomic) BOOL approvedMove;
 @property (nonatomic) BOOL didSave;
@@ -226,7 +227,7 @@ static BOOL KFNGridCommitRelease(KFNGridTransfer *transfer, NSString *reason) {
         destination >= transfer.cells.count ||
         transfer.cells[destination].length || source >= transfer.cells.count ||
         destination == source || transfer.lastTargetAt <= 0 ||
-        CFAbsoluteTimeGetCurrent() - transfer.lastTargetAt > 1.25) {
+        (!transfer.dropSession && CFAbsoluteTimeGetCurrent() - transfer.lastTargetAt > 1.25)) {
         KFNGridTrace(@"commit", @"invalid-or-stale-target");
         return NO;
     }
@@ -686,9 +687,17 @@ static void KFNGridInstallTapHandler(UIView *list) {
         // confirm a very recent green target. No source-model mutation occurs.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.08 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            if (KFNTransfer == transfer) {
-                if (!KFNGridCommitRelease(transfer, @"icon-return-fallback"))
-                    KFNGridTrace(@"release", @"icon-return-without-target");
+            if (KFNTransfer != transfer) return;
+            id<UIDropSession> session = transfer.dropSession;
+            if (session && transfer.list) {
+                NSUInteger observed = KFNCellAtPoint(transfer.list,
+                    [session locationInView:transfer.list], transfer.size);
+                if (observed != transfer.candidate) transfer.candidate = KFNEmpty;
+            }
+            if (!KFNGridCommitRelease(transfer, @"icon-return-fallback")) {
+                KFNGridTrace(@"release", @"icon-return-without-target");
+                KFNTransfer = nil;
+                KFNGridClearDropPreview();
             }
         });
     }
@@ -699,29 +708,19 @@ static void KFNGridInstallTapHandler(UIView *list) {
 // when iOS 16 omits SBIconView's drag-end callbacks after a rejected drop.
 %hook UIApplication
 - (void)sendEvent:(UIEvent *)event {
-    if ([NSThread isMainThread] && KFNTransfer && KFNGridEnabled &&
-        event.type == UIEventTypeTouches) {
-        KFNGridTransfer *transfer = KFNTransfer;
+    // UIKit can cancel the view's original touch when it takes ownership of a
+    // drag. This is not a drop; only a real lift over the preview can commit.
+    KFNGridTransfer *transfer = KFNTransfer;
+    if ([NSThread isMainThread] && transfer && KFNGridEnabled &&
+        event.type == UIEventTypeTouches && event.allTouches.count == 1) {
+        UITouch *touch = event.allTouches.anyObject;
         UIView *list = transfer.list;
-        if (list && KFNModel(list) == transfer.model) {
-            for (UITouch *touch in event.allTouches) {
-                if (touch.phase != UITouchPhaseEnded &&
-                    touch.phase != UITouchPhaseCancelled) continue;
-                NSUInteger cell = KFNCellAtPoint(list, [touch locationInView:list], transfer.size);
-                if (touch.phase == UITouchPhaseEnded &&
-                    cell == transfer.candidate &&
-                    cell < transfer.cells.count && !transfer.cells[cell].length) {
-                    KFNGridTrace(@"release", @"finger-lift-valid");
-                    KFNGridCommitRelease(transfer, @"finger-lift-commit");
-                } else {
-                    KFNGridTrace(@"release", @"finger-lift-outside-target");
-                    if (KFNTransfer == transfer) {
-                        transfer.candidate = KFNEmpty;
-                        transfer.lastTargetAt = 0;
-                        KFNGridClearDropPreview();
-                    }
-                }
-                break;
+        if (touch.phase == UITouchPhaseEnded && list.window &&
+            touch.window == list.window && KFNModel(list) == transfer.model) {
+            NSUInteger cell = KFNCellAtPoint(list, [touch locationInView:list], transfer.size);
+            if (cell == transfer.candidate && cell < transfer.cells.count &&
+                !transfer.cells[cell].length) {
+                KFNGridCommitRelease(transfer, @"finger-lift-commit");
             }
         }
     }
@@ -754,6 +753,7 @@ static void KFNGridInstallTapHandler(UIView *list) {
         // callback; record when this target was actually observed so that the
         // placeholder-return fallback cannot commit an old hover location.
         transfer.lastTargetAt = destination == KFNEmpty ? 0 : CFAbsoluteTimeGetCurrent();
+        transfer.dropSession = destination == KFNEmpty ? nil : session;
         if (destination != KFNEmpty) return YES;
     }
     return allowed;
@@ -807,7 +807,7 @@ static void KFNInstallGridHooks(NSUInteger retriesLeft) {
         if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"] ||
             NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
         dispatch_async(dispatch_get_main_queue(), ^{
-            KFNGridTrace(@"build", @"grid9-independent-release");
+            KFNGridTrace(@"build", @"grid10-release-state");
             KFNGridReload();
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
                 KFNGridDidChange, CFSTR("com.roboa.ios26spoofer/preferences.changed"),

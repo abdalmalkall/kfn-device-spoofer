@@ -1,6 +1,6 @@
 Package: com.roboa.ios26spoofer
 Name: KFN Device Spoofer
-Version: 1.5.1~grid9
+Version: 1.5.1~grid10
 Architecture: iphoneos-arm64
 Description: KFN virtual icon placement with direct touch-release saving (experimental), undo, battery ring and lock screen.
 Maintainer: RoboA
