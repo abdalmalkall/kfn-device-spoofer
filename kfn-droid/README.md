@@ -24,7 +24,7 @@ The Droid workflow runs for relevant pull requests and manual dispatches. It upl
 
 ### Physical-device checks before release
 
-1. Install the complete alpha3 set from the CI artifact on iPhone X / iOS 16.7.16 with a working Dopamine rootless bootstrap. Record versions, verify the SpringBoard icon, cold launch, and capture any LaunchServices or dyld errors.
+1. Install the complete alpha4 set from the CI artifact on iPhone X / iOS 16.7.16 with a working Dopamine rootless bootstrap. Record versions, verify the SpringBoard icon, cold launch, and capture any LaunchServices or dyld errors.
 2. Import an APK with permission to redistribute it from the in-app picker and from Files. Repeat with a split archive and a malformed file. Verify library entries, errors, and persistence after restart.
 3. For a small known APK, record the selected backend, JIT status, launch, graphics, input and relaunch. Test guest boot separately if testing QEMU. Record available storage and any memory termination. Leave APK execution marked unverified until these checks pass on hardware.
 4. Check upgrade from alpha1 and removal of the app icon. Verify package IDs and exact-version runtime dependencies before reviewing Sileo indexes for release.
