@@ -10,7 +10,9 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from package_rootless import APP_ID, APP_NAME, APP_PATH, audit_macho, branding, ipa_relative_path
+from package_rootless import (
+    APP_ID, APP_NAME, APP_PATH, audit_macho, branding, ipa_relative_path, verify_packages,
+)
 
 
 class PackageTests(unittest.TestCase):
@@ -27,11 +29,18 @@ class PackageTests(unittest.TestCase):
                     }),
                     "Husk": b"executable",
                     "Frameworks/libFilePickerFix.dylib": b"library",
+                    "Frameworks/libRuntime.dylib": b"library with upstream execute permission",
+                    "Frameworks/Renderer.framework/Renderer": b"framework binary",
+                    "PlugIns/Widget.appex/Info.plist": plistlib.dumps({
+                        "CFBundleIdentifier": "com.husk.app.Widget", "CFBundleExecutable": "Widget",
+                    }),
+                    "PlugIns/Widget.appex/Widget": b"extension executable",
                     "initramfs-virt": b"guest resource",
                 }.items():
                     member = zipfile.ZipInfo("Payload/Husk.app/" + name)
                     member.create_system = 3
-                    member.external_attr = (stat.S_IFREG | 0o600) << 16
+                    mode = 0o700 if name.endswith(("libRuntime.dylib", "/Renderer")) else 0o600
+                    member.external_attr = (stat.S_IFREG | mode) << 16
                     archive.writestr(member, contents)
             license_file = root / "LICENSE"
             license_file.write_text("Fixture license")
@@ -54,7 +63,19 @@ class PackageTests(unittest.TestCase):
                     self.assertEqual(process.wait(), 0)
             self.assertEqual(files["Husk"], 0o755)
             self.assertEqual(files["libFilePickerFix.dylib"], 0o644)
+            self.assertEqual(files["libRuntime.dylib"], 0o755)
+            self.assertEqual(files["Renderer"], 0o755)
+            self.assertEqual(files["Widget"], 0o755)
             self.assertEqual(files["initramfs-virt"], 0o644)
+            extracted = root / "extracted"
+            for deb in out.glob("*.deb"):
+                subprocess.run(["dpkg-deb", "-x", str(deb), str(extracted)], check=True)
+            app = extracted / APP_PATH
+            source = root / "expected"
+            shutil.copytree(app, source)
+            (app / "Frameworks/Renderer.framework/Renderer").chmod(0o644)
+            with self.assertRaisesRegex(SystemExit, "Packaged file mode changed: Frameworks/Renderer"):
+                verify_packages([], extracted, source, None, skip_sign=True)
 
     def test_dyld_checks_host_and_extension_as_separate_processes(self):
         with tempfile.TemporaryDirectory() as directory:
