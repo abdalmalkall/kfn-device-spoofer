@@ -22,7 +22,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Test root-owned Debian payloads, branding and dyld checks
-        run: python3 -m unittest discover -s kfn-droid -v
+        run: |
+          bash -n kfn-droid/build_development.sh
+          python3 -m unittest discover -s kfn-droid -v
 
   package:
     needs: tests
