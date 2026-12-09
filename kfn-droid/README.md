@@ -25,6 +25,28 @@ USB logs from iPhone X (iOS 16.7.16, Dopamine rootless) show that LaunchServices
 
 Alpha5 explicitly requests the sandbox container named `com.kfn.droid` in the signed host entitlement and sets the CodeDirectory identifier to match. Procursus uses the string entitlement as the data container identifier. CI checks the final signature and entitlement contents after extracting the full package set, and the post-install script logs the LaunchServices record. Android guest and native APK code remain the pinned Husk 3.4 code. The device retest determines whether this signing change restores both access paths. [Procursus uicache source](https://github.com/ProcursusTeam/uikittools-ng/blob/main/uicache.m)
 
+The alpha4 Keychain lookup returned `-34018` because the registered host had neither `application-identifier` nor `keychain-access-groups`. That is a separate signing issue. The alpha5 Debian signature claims no Apple team or Keychain identity. The `stikjit://` lookup returned `-10814` because LaunchServices found no handler. That affects the external JIT handoff and is separate from the temporary-file errors. [Apple entitlement troubleshooting](https://developer.apple.com/library/archive/technotes/tn2415/)
+
+### Apple-provisioned development control
+
+For a control with standard iOS installation, use a Mac with Xcode supporting the project’s iOS 26 SDK targets. Install the pinned Husk build’s prerequisites from its README, sign into Xcode, and enable Developer Mode on the test iPhone. Supply your own Apple team ID, a unique bundle identifier that your team can provision, and the iPhone UDID from Xcode. This produces a separate development app using automatic provisioning.
+
+```sh
+git clone https://github.com/Leviidev/Husk.git Husk-3.4
+git -C Husk-3.4 checkout --detach acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a
+bash kfn-droid/build_development.sh Husk-3.4 TEAM_ID org.example.kfndroid.dev DEVICE_UDID ./husk-build
+```
+
+Install `husk-build/development/Build/Products/Release-iphoneos/Husk.app` using Xcode’s **Window > Devices and Simulators**. The script builds the pinned source, checks the signed team and application identifier against the embedded provisioning profile, and saves both for inspection. This control uses the profile that Xcode obtains for your account. Run the guest download and APK import checks before testing any JIT-dependent execution. [Apple device setup](https://developer.apple.com/documentation/Xcode/running-your-app-on-simulated-or-physical-devices)
+
+### Alpha5 on-device acceptance procedure
+
+1. Extract the Actions artifact. Copy the complete five-file Debian set into one directory on the phone. From an authenticated root shell, run `/var/jb/usr/bin/dpkg -i ./com.kfn.droid*alpha5_iphoneos-arm64.deb` from that directory and save the registration output.
+2. From the phone shell run `/var/jb/usr/bin/uicache -i com.kfn.droid`. Set `container` to the data container shown by that command and run `ls -ldn "$container" "$container/Documents" "$container/Library/Caches" "$container/tmp"`. Record whether the owner UID is 501 and save the directory modes. Leave ownership and modes intact. Where supported by the installed `ldid`, run `/var/jb/usr/bin/ldid -e /var/jb/Applications/KFNDroid.app/Husk` and check that `com.apple.private.security.container-required` names `com.kfn.droid`.
+3. Start the USB log capture below, cold-launch KFN Droid, open **Settings > Android**, and tap **Download Android** or **Try Again** once. Verify progress and eventual installation. A passing trace reaches guest image validation and installation without a denial on the download temporary file. Test guest boot separately.
+4. Open the in-app importer, choose one known-good APK stored locally, and confirm the destination chooser appears. Choose **Translation Layer** and confirm a library entry. Repeat with a provider-backed APK, then use the Files app share sheet as a separate entry point. Once the guest is running, repeat with **Android** and confirm delivery to the guest installer. A passing file-transfer trace produces the item in the target library and avoids inbox or cache write denials.
+5. Record Keychain and external JIT results separately. Android boot and APK execution require their own hardware checks after import succeeds.
+
 ## APK import and JIT
 
 - [HuskFilePicker and IncomingFiles](https://github.com/Leviidev/Husk/tree/3.4/src/app/Husk) handle file picker and incoming file URLs. The importer recognizes APK and split archives (XAPK, APKM and APKS), with separate OBB handling. The repackager preserves the upstream document types and `husk://` callbacks. An upstream Husk installation may also claim that scheme.
