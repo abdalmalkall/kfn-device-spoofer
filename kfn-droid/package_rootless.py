@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 
 APP_ID = "com.kfn.droid"
 APP_NAME = "KFN Droid"
-VERSION = "0.1.0~alpha4"
+VERSION = "0.1.0~alpha5"
 ARCH = "iphoneos-arm64"
 APP_PATH = "var/jb/Applications/KFNDroid.app"
 HUSK_34_SHA256 = "3907f099d91411c24d703d825276102d2ba213c628cd6701fb977c25fe398fab"
@@ -30,6 +30,7 @@ MACHO_MAGIC = {bytes.fromhex(magic) for magic in (
     "feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca",
     "cafebabf", "bfbafeca",
 )}
+CONTAINER_REQUIRED = "com.apple.private.security.container-required"
 
 
 def run(*args):
@@ -53,6 +54,12 @@ def check_ipa(ipa, allow_unverified):
     print("IPA SHA256:", digest)
 
 
+def rootless_entitlements(upstream):
+    # uicache registers the app outside the user application bundle directory.
+    # Explicitly bind the sandbox to the data container for our own bundle ID.
+    return {**upstream, CONTAINER_REQUIRED: APP_ID}
+
+
 def sign_app(app, entitlements):
     if not shutil.which("codesign"):
         raise SystemExit("macOS codesign is required to re-sign the branded .app")
@@ -63,7 +70,7 @@ def sign_app(app, entitlements):
         for f in sorted(app.rglob(suffix), key=lambda p: len(p.parts), reverse=True):
             if f.is_dir():
                 run("codesign", "--force", "--sign", "-", "--timestamp=none", str(f))
-    run("codesign", "--force", "--sign", "-", "--timestamp=none",
+    run("codesign", "--force", "--sign", "-", "--timestamp=none", "--identifier", APP_ID,
         "--entitlements", str(entitlements), str(app))
 
 
@@ -207,6 +214,13 @@ def verify_packages(packages, destination, source_app, entitlements, skip_sign):
     )
     if plistlib.loads(embedded) != plistlib.loads(entitlements.read_bytes()):
         raise SystemExit("Packaged app entitlements do not match the signing input")
+    identity = subprocess.check_output(
+        ["codesign", "--display", "--verbose=2", str(app)],
+        stderr=subprocess.STDOUT, text=True,
+    )
+    if f"Identifier={APP_ID}" not in identity.splitlines():
+        raise SystemExit("Packaged CodeDirectory identifier does not match the bundle ID")
+    print(f"Signed identifier: {APP_ID}; required data container: {APP_ID}")
 
 
 def ipa_relative_path(relative, mode):
@@ -278,6 +292,9 @@ def install_scripts(stage):
 set -e
 if [ "$1" = configure ]; then
     /var/jb/usr/bin/uicache -p /var/jb/Applications/KFNDroid.app
+    printf '%s\n' 'KFN Droid LaunchServices registration:'
+    /var/jb/usr/bin/uicache -i com.kfn.droid ||
+        echo "KFN Droid: could not read the LaunchServices record" >&2
 fi
 """
     postrm = """#!/bin/sh
@@ -353,8 +370,11 @@ def main():
         app = payload / "KFNDroid.app"
         branding(app)
         normalize_permissions(app)
+        signing_input = temp / "rootless.entitlements"
         if not args.skip_sign:
-            sign_app(app, args.entitlements)
+            upstream = plistlib.loads(args.entitlements.read_bytes())
+            signing_input.write_bytes(plistlib.dumps(rootless_entitlements(upstream)))
+            sign_app(app, signing_input)
         with (app / "Info.plist").open("rb") as f:
             info = plistlib.load(f)
         executable = app / info.get("CFBundleExecutable", "")
@@ -416,7 +436,7 @@ def main():
         build_output = temp / "packages"
         build_output.mkdir()
         packages = [emit(stage, build_output, package) for stage, package in stages]
-        verify_packages(packages, temp / "reassembled", app, args.entitlements, args.skip_sign)
+        verify_packages(packages, temp / "reassembled", app, signing_input, args.skip_sign)
         for p in packages:
             print("SHA256", p.name, sha256(p))
             shutil.move(p, args.out / p.name)
