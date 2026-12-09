@@ -11,8 +11,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from package_rootless import (
-    APP_ID, APP_NAME, APP_PATH, CONTAINER_REQUIRED, audit_macho, branding, ipa_relative_path,
-    rootless_entitlements, verify_packages,
+    APP_ID, APP_NAME, APP_PATH, CONTAINER_REQUIRED, audit_macho, branding, bundle_profiles,
+    ipa_relative_path, rootless_entitlements, sign_app, verify_packages,
 )
 
 
@@ -29,6 +29,58 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn(CONTAINER_REQUIRED, upstream)
         self.assertNotIn("com.apple.private.security.no-container", profile)
         self.assertNotIn("com.apple.private.security.no-sandbox", profile)
+        for identity in ("application-identifier", "com.apple.developer.team-identifier",
+                         "keychain-access-groups"):
+            self.assertNotIn(identity, profile)
+
+    def test_each_bundle_binds_its_own_data_container(self):
+        upstream = {"get-task-allow": True}
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            extension = app / "PlugIns" / "Widget.appex"
+            extension.mkdir(parents=True)
+            (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": APP_ID}))
+            widget_id = APP_ID + ".Downloads"
+            (extension / "Info.plist").write_bytes(
+                plistlib.dumps({"CFBundleIdentifier": widget_id}))
+            profiles = list(bundle_profiles(app, upstream))
+        self.assertEqual([identifier for _, identifier, _ in profiles], [widget_id, APP_ID])
+        self.assertEqual(profiles[0][2], {CONTAINER_REQUIRED: widget_id})
+        self.assertEqual(profiles[1][2], {**upstream, CONTAINER_REQUIRED: APP_ID})
+
+    def test_signs_extensions_before_host_with_matching_profiles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "KFNDroid.app"
+            extension = app / "PlugIns" / "Widget.appex"
+            extension.mkdir(parents=True)
+            framework = app / "Frameworks" / "Foo.framework"
+            framework.mkdir(parents=True)
+            (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": APP_ID}))
+            widget_id = APP_ID + ".Downloads"
+            (extension / "Info.plist").write_bytes(
+                plistlib.dumps({"CFBundleIdentifier": widget_id}))
+            calls = []
+
+            def fake_run(*arguments):
+                call = [str(argument) for argument in arguments]
+                if "--entitlements" in call:
+                    path = Path(call[call.index("--entitlements") + 1])
+                    call.append(plistlib.loads(path.read_bytes()))
+                calls.append(call)
+
+            upstream = {"get-task-allow": True}
+            with patch("package_rootless.shutil.which", return_value="/usr/bin/codesign"), \
+                    patch("package_rootless.run", side_effect=fake_run):
+                sign_app(app, upstream)
+
+        signed = [call for call in calls if "--entitlements" in call]
+        self.assertEqual([call[-5] for call in signed], [widget_id, APP_ID])
+        self.assertEqual([Path(call[-2]).name for call in signed], ["Widget.appex", "KFNDroid.app"])
+        self.assertEqual([call[-1] for call in signed], [
+            {CONTAINER_REQUIRED: widget_id},
+            {**upstream, CONTAINER_REQUIRED: APP_ID},
+        ])
+        self.assertTrue(any(call[-1] == str(framework) for call in calls))
 
     @unittest.skipUnless(shutil.which("dpkg-deb"), "requires dpkg-deb")
     def test_root_owned_deb_makes_private_ipa_members_readable(self):

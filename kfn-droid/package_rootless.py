@@ -54,24 +54,42 @@ def check_ipa(ipa, allow_unverified):
     print("IPA SHA256:", digest)
 
 
-def rootless_entitlements(upstream):
+def rootless_entitlements(upstream, bundle_id=APP_ID):
     # uicache registers the app outside the user application bundle directory.
-    # Explicitly bind the sandbox to the data container for our own bundle ID.
-    return {**upstream, CONTAINER_REQUIRED: APP_ID}
+    # Explicitly bind the sandbox to the data container for this bundle.
+    return {**upstream, CONTAINER_REQUIRED: bundle_id}
 
 
-def sign_app(app, entitlements):
+def bundle_profiles(app, upstream):
+    # uicache binds every bundle in the app to a data container: the host uses
+    # an app-data container and each extension uses a PluginKit container.
+    # Signing only the host leaves the sandbox unattached to both.
+    extensions = sorted((app / "PlugIns").glob("*.appex"),
+                        key=lambda p: len(p.parts), reverse=True)
+    for bundle in [*extensions, app]:
+        info = plistlib.loads((bundle / "Info.plist").read_bytes())
+        identifier = info["CFBundleIdentifier"]
+        profile = rootless_entitlements(upstream, identifier) if bundle == app else {
+            CONTAINER_REQUIRED: identifier,
+        }
+        yield bundle, identifier, profile
+
+
+def sign_app(app, upstream):
     if not shutil.which("codesign"):
         raise SystemExit("macOS codesign is required to re-sign the branded .app")
     # Sign from the inside out; do not overwrite binaries or change SDK minimums.
     for f in sorted(app.rglob("*.dylib"), key=lambda p: len(p.parts), reverse=True):
         run("codesign", "--force", "--sign", "-", "--timestamp=none", str(f))
-    for suffix in ("*.framework", "*.appex"):
-        for f in sorted(app.rglob(suffix), key=lambda p: len(p.parts), reverse=True):
-            if f.is_dir():
-                run("codesign", "--force", "--sign", "-", "--timestamp=none", str(f))
-    run("codesign", "--force", "--sign", "-", "--timestamp=none", "--identifier", APP_ID,
-        "--entitlements", str(entitlements), str(app))
+    for f in sorted(app.rglob("*.framework"), key=lambda p: len(p.parts), reverse=True):
+        if f.is_dir():
+            run("codesign", "--force", "--sign", "-", "--timestamp=none", str(f))
+    with tempfile.TemporaryDirectory(prefix="kfn-droid-entitlements-") as directory:
+        for index, (bundle, identifier, profile) in enumerate(bundle_profiles(app, upstream)):
+            path = Path(directory) / f"{index}.plist"
+            path.write_bytes(plistlib.dumps(profile))
+            run("codesign", "--force", "--sign", "-", "--timestamp=none",
+                "--identifier", identifier, "--entitlements", str(path), str(bundle))
 
 
 def bundle_executables(app):
@@ -220,6 +238,15 @@ def verify_packages(packages, destination, source_app, entitlements, skip_sign):
     )
     if f"Identifier={APP_ID}" not in identity.splitlines():
         raise SystemExit("Packaged CodeDirectory identifier does not match the bundle ID")
+    for bundle in sorted((app / "PlugIns").glob("*.appex")):
+        info = plistlib.loads((bundle / "Info.plist").read_bytes())
+        identifier = info["CFBundleIdentifier"]
+        extension = subprocess.check_output(
+            ["codesign", "--display", "--entitlements", "-", "--xml", str(bundle)]
+        )
+        if plistlib.loads(extension) != {CONTAINER_REQUIRED: identifier}:
+            raise SystemExit(f"Extension {identifier} is not bound to its data container")
+        print(f"Signed extension: {identifier}; required data container: {identifier}")
     print(f"Signed identifier: {APP_ID}; required data container: {APP_ID}")
 
 
@@ -373,8 +400,8 @@ def main():
         signing_input = temp / "rootless.entitlements"
         if not args.skip_sign:
             upstream = plistlib.loads(args.entitlements.read_bytes())
-            signing_input.write_bytes(plistlib.dumps(rootless_entitlements(upstream)))
-            sign_app(app, signing_input)
+            signing_input.write_bytes(plistlib.dumps(rootless_entitlements(upstream, APP_ID)))
+            sign_app(app, upstream)
         with (app / "Info.plist").open("rb") as f:
             info = plistlib.load(f)
         executable = app / info.get("CFBundleExecutable", "")
