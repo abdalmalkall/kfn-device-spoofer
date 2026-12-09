@@ -7,10 +7,12 @@ KFN Droid is an experimental rootless repackaging of [Husk 3.4](https://github.c
 | Check | Finding |
 | --- | --- |
 | Provenance | The downloaded IPA matches the release SHA-256 and reports Husk commit `acfd7bc`. CI reads the license and entitlements from that exact commit. |
-| Packaging | CI stages fresh Debian packages outside the Sileo tree, extracts the complete set, verifies the ad hoc signature with macOS `codesign --deep --strict`, and compares the embedded main-app entitlements against the signing input. |
-| iPhone X / iOS 16.7.16 | The IPA's main executable, QEMU and ANGLE are arm64 with a Mach-O minimum of iOS 15.5. The downloads widget requires iOS 16.1. The PS4 and StikJIT binaries declare iOS 17.4, and the built-in JIT helper declares iOS 26.0. These are static findings. App registration, dyld loading and entitlement handling require device testing. |
+| Alpha1 launch blocker | The published Debian archive stores `Frameworks/libFilePickerFix.dylib` as `root:root`, mode `0600`. The arm64 host has a required `LC_LOAD_DYLIB` for it via `@executable_path/Frameworks`. A mobile process cannot read the file, so dyld can fail before Husk starts. The guest's `initramfs-virt` has the same mode. Alpha3 normalizes the payload modes before signing and checks them after reassembly. |
+| Packaging | CI runs a Debian ownership and permissions regression test on Ubuntu. macOS extracts the complete signed package set, audits the Mach-O load graph, verifies the bundle with `codesign --deep --strict`, and compares the embedded host entitlements with the signing input. |
+| iPhone X / iOS 16.7.16 | The host hard-links QEMU (iOS 15.5) and the picker library (15.0). ANGLE (15.5) and MoltenVK (15.0) are bundled. The downloads widget is a separate process with a 16.1 minimum. The iOS 26 helper links StikJIT (17.4) and upstream gates the helper on iOS 26. The host's static load graph does not include that helper, StikJIT or the PS4 library (17.4). The audit covers embedded load commands. Device logs are still needed for shared-cache symbols, runtime loads, registration and signature acceptance. |
 | Dopamine rootless | [Dopamine 2.5 beta 3](https://github.com/opa334/Dopamine/releases/tag/2.5b3) added arm64 support for iOS 16.7.16. An [iPhone X report](https://github.com/opa334/Dopamine/issues/1058) describes missing Sileo/Zebra icons on 3.0.12. Record the exact Dopamine version and confirm that its bootstrap and Sileo work before testing the package. |
-| Signing on device | The app is ad hoc signed with Husk's upstream entitlements. macOS verification checks the bundle and signatures. Device acceptance, JIT, increased memory and extended virtual addressing need separate confirmation. AppSync is omitted from the package recommendations pending rootless compatibility evidence. |
+| Signing on device | Alpha1 embeds `get-task-allow`, `dynamic-codesigning`, increased memory and extended virtual addressing. Alpha3 uses the upstream IPA signing profile and validates it on macOS. Upstream's TrollStore packaging variant strips certain entitlements because they can cause launch rejection on devices with PPL/TXM. Husk's earlier launch issue #67 used TrollStore and Husk 1.0.1. The current Dopamine install requires its own launch evidence. [Upstream signing source](https://github.com/Leviidev/Husk/blob/3.4/scripts/package_ipa.sh) · [Husk issue #67](https://github.com/Leviidev/Husk/issues/67) · [Husk PR #68](https://github.com/Leviidev/Husk/pull/68) |
+| Registration | Alpha3 depends on `uikittools` and calls `/var/jb/usr/bin/uicache -p` after the runtime packages are configured. An error from that command fails configuration visibly. Check the actual LaunchServices record on the phone. |
 
 The Droid workflow runs for relevant pull requests and manual dispatches. It uploads test artifacts and has read-only repository permissions. Files already indexed for Sileo are outside this workflow.
 
@@ -22,10 +24,45 @@ The Droid workflow runs for relevant pull requests and manual dispatches. It upl
 
 ### Physical-device checks before release
 
-1. Install the complete alpha2 set from the CI artifact on iPhone X / iOS 16.7.16 with a working Dopamine rootless bootstrap. Record versions, verify the SpringBoard icon, cold launch, and capture any LaunchServices or dyld errors.
+1. Install the complete alpha3 set from the CI artifact on iPhone X / iOS 16.7.16 with a working Dopamine rootless bootstrap. Record versions, verify the SpringBoard icon, cold launch, and capture any LaunchServices or dyld errors.
 2. Import an APK with permission to redistribute it from the in-app picker and from Files. Repeat with a split archive and a malformed file. Verify library entries, errors, and persistence after restart.
 3. For a small known APK, record the selected backend, JIT status, launch, graphics, input and relaunch. Test guest boot separately if testing QEMU. Record available storage and any memory termination. Leave APK execution marked unverified until these checks pass on hardware.
 4. Check upgrade from alpha1 and removal of the app icon. Verify package IDs and exact-version runtime dependencies before reviewing Sileo indexes for release.
+
+### Capture launch evidence on Ubuntu
+
+Connect the unlocked iPhone over USB and tap **Trust** if prompted. Start the live capture, tap KFN Droid, wait a few seconds, then press Ctrl+C. Keep the full capture locally since process-spawn failures may be logged under SpringBoard or runningboardd.
+
+```sh
+sudo apt-get update
+sudo apt-get install libimobiledevice-utils usbmuxd
+mkdir -p kfn-droid-logs/crashes
+idevicepair pair
+ideviceinfo -k ProductVersion
+idevicesyslog | tee kfn-droid-logs/launch.log
+# Run after reproducing and stopping the live capture.
+idevicecrashreport -k kfn-droid-logs/crashes
+find kfn-droid-logs/crashes -type f \( -iname '*husk*' -o -iname '*kfn*' -o -iname '*jetsam*' \)
+grep -Ei 'com\.kfn\.droid|KFNDroid|Husk|FilePickerFix|dyld|amfid|runningboardd' kfn-droid-logs/launch.log
+```
+
+If OpenSSH is already enabled on the phone, substitute the address and account for your setup. Run this before refreshing the icon to capture the original registration state. A missing crash report makes the USB live log particularly important.
+
+```sh
+phone='mobile@192.168.1.42'
+mkdir -p kfn-droid-logs
+ssh "$phone" 'id; ls -ld /var/jb /var/jb/Applications/KFNDroid.app
+  app=/var/jb/Applications/KFNDroid.app
+  ls -l "$app/Husk" "$app/Frameworks/libFilePickerFix.dylib" "$app/initramfs-virt"
+  test -r "$app/Frameworks/libFilePickerFix.dylib"; printf "picker readability exit: %s\n" "$?"
+  /var/jb/usr/bin/dpkg-query -W "com.kfn.droid*" uikittools
+  /var/jb/usr/bin/uicache -i com.kfn.droid' 2>&1 | tee kfn-droid-logs/registration.log
+ssh "$phone" 'find /var/mobile/Library/Logs/CrashReporter -type f \( -iname "*husk*.ips" -o -iname "*kfn*.ips" -o -iname "*jetsam*.ips" \) -print'
+# Copy one matching report using its exact path from the preceding output.
+scp "$phone:/var/mobile/Library/Logs/CrashReporter/Husk-REPLACE.ips" kfn-droid-logs/
+```
+
+Share the matching report or launch-log excerpt with the package version, Dopamine version, launch time, exception type, termination reason and any missing-library or signature message. Review logs for private data before sharing. [Ubuntu crash-report command reference](https://manpages.ubuntu.com/manpages/noble/man1/idevicecrashreport.1.html)
 
 ## Arabic localization and KFN identity plan
 
