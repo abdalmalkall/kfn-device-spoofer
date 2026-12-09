@@ -19,7 +19,12 @@ for deb in debs:
     subprocess.run(["dpkg-deb", "--info", str(deb)], check=True, stdout=subprocess.DEVNULL)
     pkg = subprocess.check_output(["dpkg-deb", "-f", str(deb), "Package"], text=True).strip()
     arch = subprocess.check_output(["dpkg-deb", "-f", str(deb), "Architecture"], text=True).strip()
-    if pkg != "com.roboa.ios26spoofer" or arch != "iphoneos-arm64":
+    supported = (
+        pkg == "com.roboa.ios26spoofer"
+        or pkg == "com.kfn.droid"
+        or re.fullmatch(r"com\.kfn\.droid\.runtime[1-9][0-9]*", pkg) is not None
+    )
+    if not supported or arch != "iphoneos-arm64":
         raise SystemExit(f"Unexpected package or architecture: {deb.name} ({pkg}, {arch})")
 
 raw = subprocess.check_output(
@@ -34,7 +39,9 @@ for stanza in raw.strip().split("\n\n"):
     stanza = stanza.replace(
         "\n", "\n", 1
     )
-    out.append(stanza + f"\nIcon: {base}CydiaIcon.png\nDepiction: {base}depiction.html")
+    is_droid = re.search(r"(?m)^Package: com\.kfn\.droid(?:\.runtime[0-9]+)?$", stanza) is not None
+    depiction = "kfn-droid.html" if is_droid else "depiction.html"
+    out.append(stanza + f"\nIcon: {base}CydiaIcon.png\nDepiction: {base}{depiction}")
 packages = ("\n\n".join(out) + "\n\n").encode("utf-8")
 (docs / "Packages").write_bytes(packages)
 (docs / "Packages.gz").write_bytes(gzip.compress(packages, mtime=0))
