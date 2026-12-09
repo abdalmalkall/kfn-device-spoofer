@@ -22,7 +22,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Test root-owned Debian payloads, branding and dyld checks
-        run: python3 -m unittest discover -s kfn-droid -v
+        run: |
+          bash -n kfn-droid/build_development.sh
+          python3 -m unittest discover -s kfn-droid -v
 
   package:
     needs: tests
@@ -66,7 +68,7 @@ jobs:
       - name: Upload packages for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: KFN-Droid-rootless-alpha4
+          name: KFN-Droid-rootless-alpha5
           path: |
             ${{ runner.temp }}/kfn-droid-debs/*.deb
             ${{ runner.temp }}/kfn-droid-audit.txt
