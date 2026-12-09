@@ -1,6 +1,11 @@
-name: Verify KFN Droid rootless packages
+name: Build KFN Droid alpha6 experimental packages
 
 on:
+  push:
+    branches: [kfn-droid-alpha6]
+    paths:
+      - "kfn-droid/**"
+      - ".github/workflows/kfn-droid-build.yml"
   pull_request:
     paths:
       - "kfn-droid/**"
@@ -21,55 +26,58 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test root-owned Debian payloads, branding and dyld checks
+      - name: Test Debian packaging
         run: |
           bash -n kfn-droid/build_development.sh
+          bash -n kfn-droid/build_alpha6.sh
           python3 -m unittest discover -s kfn-droid -v
 
   package:
     needs: tests
     runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Install packaging tools
-        timeout-minutes: 3
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
+      - name: Install build tools
         run: |
-          if ! command -v dpkg-deb >/dev/null; then
-            brew install dpkg
-          fi
+          xcodebuild -version
+          brew install dpkg xcodegen
+          xcodegen --version
 
-      - name: Fetch pinned Husk inputs
-        shell: bash
+      - name: Fetch the pinned Husk runtime resources
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/husk-input"
-          cd "$RUNNER_TEMP/husk-input"
-          curl --fail --location --retry 4 -o Husk.ipa \
+          curl --fail --location --retry 4 -o "$RUNNER_TEMP/Husk-3.4.ipa" \
             https://github.com/Leviidev/Husk/releases/download/3.4/Husk.ipa
-          base=https://raw.githubusercontent.com/Leviidev/Husk/acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a
-          curl --fail --location --retry 3 "$base/LICENSE" -o LICENSE
-          curl --fail --location --retry 3 "$base/src/app/Husk/Husk.entitlements" -o Husk.entitlements
+
+      - name: Compile the patched Husk host
+        run: |
+          bash kfn-droid/build_alpha6.sh "$RUNNER_TEMP/Husk-3.4.ipa" "$RUNNER_TEMP/kfn-alpha6"
 
       - name: Package, reassemble and verify the signed bundle
-        shell: bash
         run: |
           set -euo pipefail
+          husk="$RUNNER_TEMP/kfn-alpha6/Husk"
           python3 kfn-droid/package_rootless.py \
-            --ipa "$RUNNER_TEMP/husk-input/Husk.ipa" \
-            --entitlements "$RUNNER_TEMP/husk-input/Husk.entitlements" \
-            --license "$RUNNER_TEMP/husk-input/LICENSE" \
+            --ipa "$RUNNER_TEMP/Husk-3.4.ipa" \
+            --source-executable "$RUNNER_TEMP/kfn-alpha6/Husk-alpha6" \
+            --entitlements "$husk/src/app/Husk/Husk.entitlements" \
+            --license "$husk/LICENSE" \
             --out "$RUNNER_TEMP/kfn-droid-debs" | tee "$RUNNER_TEMP/kfn-droid-audit.txt"
+          count=$(ls -1 "$RUNNER_TEMP/kfn-droid-debs"/*.deb | wc -l | tr -d ' ')
+          test "$count" = "5" || { echo "Expected 5 .deb packages, got $count" >&2; exit 1; }
 
-      - name: Upload packages for device testing
+      - name: Upload five packages and source for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: KFN-Droid-rootless-alpha5
+          name: KFN-Droid-rootless-alpha6
           path: |
             ${{ runner.temp }}/kfn-droid-debs/*.deb
             ${{ runner.temp }}/kfn-droid-audit.txt
+            ${{ runner.temp }}/kfn-alpha6/KFN-Droid-alpha6-source.tar.gz
           if-no-files-found: error

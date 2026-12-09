@@ -1,0 +1,1275 @@
+diff --git a/src/app/Husk/ContentView.swift b/src/app/Husk/ContentView.swift
+index 86369d5..1cd2d50 100644
+--- a/src/app/Husk/ContentView.swift
++++ b/src/app/Husk/ContentView.swift
+@@ -116,16 +116,6 @@ struct ContentView: View {
+                     }
+             }
+ 
+-            if confirmAndroid {
+-                ZStack {
+-                    Color.black.opacity(0.55).ignoresSafeArea()
+-                    AndroidStartWarning(
+-                        onStart: { confirmAndroid = false; startFromLibrary() },
+-                        onCancel: { confirmAndroid = false }
+-                    )
+-                }
+-                .zIndex(20)
+-            }
+ 
+         }
+         .tint(theme.accentColor)
+@@ -144,6 +134,13 @@ struct ContentView: View {
+                 }
+             }
+         }
++        .sheet(isPresented: $confirmAndroid) {
++            AndroidStartWarning(
++                onStart: { confirmAndroid = false; startFromLibrary() },
++                onCancel: { confirmAndroid = false }
++            )
++            .huskDetents([.medium, .large], dragIndicator: true)
++        }
+         .sheet(isPresented: $showLogs) { LogView() }
+         // A game that ended Husk last time: say so, with its report.
+         .sheet(item: Binding(get: { showOnboarding ? nil : crash.pending }, set: { crash.pending = $0 }),
+@@ -187,7 +184,7 @@ struct ContentView: View {
+         .sheet(isPresented: Binding(get: { !incoming.waiting.isEmpty },
+                                     set: { if !$0 { incoming.discard() } })) {
+             IncomingChooser()
+-                .huskDetents([.medium], dragIndicator: true)
++                .huskDetents([.medium, .large], dragIndicator: true)
+         }
+         // APKs meant for Android wait until it can take them.
+         .onChange(of: host.isReady) { ready in
+@@ -256,8 +253,7 @@ struct ContentView: View {
+     private func evaluate() {
+         // Before anything else wants JIT: the setting that turns it on as Husk opens.
+         jit.enableAtLaunchIfAsked()
+-        try? guest.prepareFirmware()
+-        guest.refresh()
++        if !started { guest.refresh() }
+         if AutoStart.readyAtLaunch == nil { AutoStart.readyAtLaunch = guest.state == .ready }
+         HuskBridgeFS.shared.prepare()
+ 
+@@ -313,8 +309,11 @@ struct ContentView: View {
+     /// the action behind a button reads as a button that does nothing, so the
+     /// JIT prompt is raised here instead.
+     private func startFromLibrary() {
++        guard !started else { return }
++        runner.kfnFailure = nil
+         guard JITBootstrap.ready else {
+             HuskLog.log("ui", "start asked for without JIT; enabling with \(jit.resolvedMethod.title)")
++            runner.kfnFailure = JITBootstrap.lastFailure ?? "Executable memory is unavailable. See Settings > JIT."
+             jit.enable()
+             return
+         }
+@@ -323,7 +322,28 @@ struct ContentView: View {
+ 
+     private func start() {
+         guard !started else { return }
+-        guard JITBootstrap.ready else { return }
++        guard JITBootstrap.ready else {
++            runner.kfnFailure = JITBootstrap.lastFailure ?? "Executable memory is unavailable. See Settings > JIT."
++            booting = false
++            return
++        }
++        runner.kfnFailure = nil
++        guard guest.state == .ready else {
++            runner.kfnFailure = "Install a validated Android system image first."
++            booting = false
++            return
++        }
++        do {
++            try guest.prepareForAndroidBoot()
++        } catch {
++            let reason = error as NSError
++            let message = "\(reason.localizedDescription) [\(reason.domain) \(reason.code)]"
++            runner.kfnFailure = message
++            HuskLog.log("guest", "Boot preparation failed: \(message)")
++            host.say("Android preparation failed", message, good: false)
++            booting = false
++            return
++        }
+         HuskLog.log("ui", "JIT is available; starting QEMU")
+         // Take the JIT region at the last moment before QEMU, as well as before
+         // the download. Whichever comes first wins; the second call is a no-op.
+@@ -349,6 +369,7 @@ struct ContentView: View {
+             guard JITBootstrap.mapJITWorks else {
+                 HuskLog.log("jit", "refusing to start QEMU: no trap servicer is "
+                                  + "answering and MAP_JIT does not execute here")
++                runner.kfnFailure = JITBootstrap.lastFailure ?? "JIT prewarm failed and MAP_JIT cannot execute."
+                 // Said on screen too: a Start button that silently does nothing reads as a hang (#122).
+                 host.say("Android can't start without JIT",
+                          JITBootstrap.lastFailure ?? "Husk could not get executable memory. Turn JIT on again (Settings > JIT) and retry.",
+@@ -361,12 +382,15 @@ struct ContentView: View {
+         }
+         // A PS4 game started in this run holds the same JIT region QEMU would take.
+         if let console = husk_console_loaded_game() {
+-            HuskLog.log("jit", "refusing to start QEMU: \(String(cString: console)) is loaded in this run; close Husk first")
++            runner.kfnFailure = "\(String(cString: console)) is using the runtime. Relaunch KFN Droid before starting Android."
++            booting = false
++            HuskLog.log("jit", runner.kfnFailure ?? "")
+             return
+         }
+         started = true
+         router.androidStarted = true
+         QemuRunner.shared.start()
++        showGuestScreen = true
+         // Start probing the bridge now, not when the library happens to be
+         // opened. isReady is only ever set here, and under the old screen-based
+         // navigation this was called when someone chose library mode -- so with
+@@ -409,14 +433,22 @@ struct GuestScreenView: View {
+             // then fails, nothing ever draws into that layer -- so the software
+             // display goes on top and takes over. Without this the fallback is
+             // invisible: the log says it fell back and the screen stays black.
+-            HuskGLScreen().ignoresSafeArea()
+-            // Only once GL is known to have FAILED. While the answer is
+-            // still undecided this must draw nothing: HuskDisplay is opaque,
+-            // and putting it over the GL layer on the chance that GL might not
+-            // work is how the guest ends up hidden behind a view that has
+-            // nothing to show.
+-            if runner.displayKind == .software {
+-                HuskDisplay().ignoresSafeArea()
++            VStack(spacing: 6) {
++                ZStack {
++                    HuskGLScreen()
++                        .allowsHitTesting(runner.displayKind == .gl)
++                    if runner.displayKind == .software {
++                        GeometryReader { geometry in
++                            HuskDisplay()
++                                .frame(width: rotated ? geometry.size.height : geometry.size.width,
++                                       height: rotated ? geometry.size.width : geometry.size.height)
++                                .rotationEffect(.degrees(rotated ? 90 : 0))
++                                .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
++                        }
++                        .clipped()
++                    }
++                }
++                if !chromeHidden { controls }
+             }
+ 
+             // Boot progress, over the guest's own screen.
+@@ -439,10 +471,7 @@ struct GuestScreenView: View {
+                 .padding(.horizontal, 18).padding(.vertical, 14)
+                 .huskPanel(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                 .frame(maxWidth: 300)
+-                // Below the Back/keyboard/console pill rather than centred over
+-                // the guest: the ZStack is top-aligned, so without this the card
+-                // lands on top of the chrome and hides the way out.
+-                .padding(.top, 58)
++                .padding(.top, 8)
+                 .transition(.opacity)
+             }
+ 
+@@ -450,95 +479,86 @@ struct GuestScreenView: View {
+             // what both the on-screen keyboard and hardware key events depend on.
+             KeyCapture(active: $keyboard).frame(width: 0, height: 0)
+ 
+-            // The controls, as one pill at the bottom.
+-            //
+-            // They used to be a row of circles pinned to the top left, which is
+-            // where Android draws its own status bar and where a game puts its
+-            // score. At the bottom they are where a thumb already rests, and
+-            // there are three of them: everything rarer lives behind the last
+-            // one rather than adding another circle over someone's game.
+-            if !chromeHidden {
+-                VStack(spacing: 8) {
+-                    Spacer()
++        }
++        .environment(\.colorScheme, .dark)
++        .statusBarHidden(true)
++        .huskHideSystemOverlays()
++        .sheet(isPresented: $showControls) {
++            ControlsSheet(keyboard: $keyboard)
++                .huskDetents([.medium, .large], dragIndicator: true)
++        }
++    }
+ 
+-                    if keyboard {
+-                        SpecialKeysBar()
+-                            .padding(.horizontal, 10).padding(.vertical, 8)
+-                            .huskPanel(RoundedRectangle(cornerRadius: 14,
+-                                                        style: .continuous))
+-                    }
++    private var controls: some View {
++        VStack(spacing: 8) {
+ 
+-                    HStack(spacing: 2) {
+-                        GuestControl(systemImage: "gamecontroller",
+-                                     active: showControls) { showControls = true }
++            if keyboard {
++                SpecialKeysBar()
++                    .padding(.horizontal, 10).padding(.vertical, 8)
++                    .huskPanel(RoundedRectangle(cornerRadius: 14,
++                                                style: .continuous))
++            }
+ 
+-                        GuestControl(systemImage: keyboard
+-                                     ? "keyboard.chevron.compact.down" : "keyboard",
+-                                     active: keyboard) {
+-                            keyboard.toggle()
+-                            HuskLog.log("kbd", "keyboard \(keyboard ? "shown" : "hidden")")
+-                        }
++            HStack(spacing: 2) {
++                GuestControl(systemImage: "gamecontroller",
++                             active: showControls) {
++                    keyboard = false
++                    showControls = true
++                }
+ 
+-                        Menu {
+-                            Button { onBack() } label: {
+-                                Label("Back to Husk", systemImage: "chevron.left")
+-                            }
+-                            // Android's own Home key, over the bridge. Three-button
+-                            // navigation is not drawn in this guest, so without it
+-                            // there is no way out of an app from inside Android.
+-                            Button {
+-                                DispatchQueue.global(qos: .userInitiated).async {
+-                                    _ = try? GuestBridge.shared.shell(
+-                                        "input keyevent KEYCODE_HOME", timeout: 20)
+-                                    HuskLog.log("ui", "sent HOME to Android")
+-                                }
+-                            } label: { Label("Home", systemImage: "house") }
+-                            // Android will not reshape its panel, so when an app
+-                            // asks for landscape it turns its own composition
+-                            // inside a portrait frame. This turns it back.
+-                            Button {
+-                                HuskGLView.rotated.toggle()
+-                                rotated = HuskGLView.rotated
+-                            } label: {
+-                                Label(rotated ? "Unrotate picture" : "Rotate picture",
+-                                      systemImage: "rotate.right")
+-                            }
+-                            Divider()
+-                            Button {
+-                                QemuRunner.shared.saveState(reason: "asked from full screen")
+-                            } label: {
+-                                Label(runner.isSavingState ? "Saving…" : "Save Android",
+-                                      systemImage: "externaldrive.badge.checkmark")
+-                            }
+-                            .disabled(runner.isSavingState)
+-                            Button { showLogs = true } label: {
+-                                Label("Console", systemImage: "terminal")
+-                            }
+-                        } label: {
+-                            Image(systemName: "ellipsis")
+-                                .font(.system(size: 17, weight: .medium))
+-                                .foregroundStyle(.white)
+-                                .frame(width: 46, height: 42)
+-                                .contentShape(Rectangle())
++                GuestControl(systemImage: keyboard
++                             ? "keyboard.chevron.compact.down" : "keyboard",
++                             active: keyboard) {
++                    keyboard.toggle()
++                    HuskLog.log("kbd", "keyboard \(keyboard ? "shown" : "hidden")")
++                }
++
++                Menu {
++                    Button { keyboard = false; onBack() } label: {
++                        Label("Back to Husk", systemImage: "chevron.left")
++                    }
++                    // Android's own Home key, over the bridge. Three-button
++                    // navigation is not drawn in this guest, so without it
++                    // there is no way out of an app from inside Android.
++                    Button {
++                        DispatchQueue.global(qos: .userInitiated).async {
++                            _ = try? GuestBridge.shared.shell(
++                                "input keyevent KEYCODE_HOME", timeout: 20)
++                            HuskLog.log("ui", "sent HOME to Android")
+                         }
++                    } label: { Label("Home", systemImage: "house") }
++                    // Android will not reshape its panel, so when an app
++                    // asks for landscape it turns its own composition
++                    // inside a portrait frame. This turns it back.
++                    Button {
++                        HuskGLView.rotated.toggle()
++                        rotated = HuskGLView.rotated
++                    } label: {
++                        Label(rotated ? "Unrotate picture" : "Rotate picture",
++                              systemImage: "rotate.right")
++                    }
++                    Divider()
++                    Button {
++                        QemuRunner.shared.saveState(reason: "asked from full screen")
++                    } label: {
++                        Label(runner.isSavingState ? "Saving…" : "Save Android",
++                              systemImage: "externaldrive.badge.checkmark")
++                    }
++                    .disabled(runner.isSavingState)
++                    Button { showLogs = true } label: {
++                        Label("Console", systemImage: "terminal")
+                     }
+-                    .padding(.horizontal, 6).padding(.vertical, 3)
+-                    .huskPanel(Capsule())
+-                    .padding(.bottom, 8)
++                } label: {
++                    Image(systemName: "ellipsis")
++                        .font(.system(size: 17, weight: .medium))
++                        .foregroundStyle(.white)
++                        .frame(width: 46, height: 42)
++                        .contentShape(Rectangle())
+                 }
+             }
+-        }
+-        // The guest's screen is dark in every appearance: it is a picture of
+-        // another phone, mostly black, and its chrome is drawn to sit on that.
+-        .environment(\.colorScheme, .dark)
+-        // On the screen rather than the button: the chrome can hide while the
+-        // document picker is up, and an importer attached to a view that goes
+-        // away goes away with it.
+-        .statusBarHidden(true)
+-        .huskHideSystemOverlays()
+-        .sheet(isPresented: $showControls) {
+-            ControlsSheet(keyboard: $keyboard)
+-                .huskDetents([.height(300)])
++            .padding(.horizontal, 6).padding(.vertical, 3)
++            .huskPanel(Capsule())
++            .padding(.bottom, 8)
+         }
+     }
+ }
+@@ -638,49 +658,50 @@ struct ControlsSheet: View {
+     var body: some View {
+         ZStack {
+             Theme.backdrop
+-            VStack(spacing: 16) {
+-                HStack {
+-                    Text("Controls")
+-                        .font(.system(size: 20, weight: .semibold))
+-                        .foregroundStyle(Theme.text)
+-                    Spacer()
+-                    Button { dismiss() } label: {
+-                        Image(systemName: "xmark")
+-                            .font(.system(size: 13, weight: .semibold))
+-                            .foregroundStyle(Theme.textDim)
+-                            .frame(width: 30, height: 30)
+-                            .background(Theme.surfaceHigh, in: Circle())
++            ScrollView {
++                VStack(spacing: 16) {
++                    HStack {
++                        Text("Controls")
++                            .font(.system(size: 20, weight: .semibold))
++                            .foregroundStyle(Theme.text)
++                        Spacer()
++                        Button { dismiss() } label: {
++                            Image(systemName: "xmark")
++                                .font(.system(size: 13, weight: .semibold))
++                                .foregroundStyle(Theme.textDim)
++                                .frame(width: 30, height: 30)
++                                .background(Theme.surfaceHigh, in: Circle())
++                        }
++                        .buttonStyle(.plain)
+                     }
+-                    .buttonStyle(.plain)
+-                }
+ 
+-                RowGroup {
+-                    row("hand.tap.fill", "Touch", on: true, available: true)
+-                    RowDivider()
+-                    Button {
+-                        keyboard.toggle()
+-                        HuskLog.log("kbd", "keyboard \(keyboard ? "shown" : "hidden")")
+-                        dismiss()
+-                    } label: {
+-                        row("keyboard", "Keyboard", on: keyboard, available: true)
++                    RowGroup {
++                        row("hand.tap.fill", "Touch", on: true, available: true)
++                        RowDivider()
++                        Button {
++                            keyboard.toggle()
++                            HuskLog.log("kbd", "keyboard \(keyboard ? "shown" : "hidden")")
++                            dismiss()
++                        } label: {
++                            row("keyboard", "Keyboard", on: keyboard, available: true)
++                        }
++                        .buttonStyle(.plain)
++                        RowDivider()
++                        row("gamecontroller", "Gamepad", on: false, available: false)
++                        RowDivider()
++                        row("computermouse", "Mouse", on: false, available: false)
+                     }
+-                    .buttonStyle(.plain)
+-                    RowDivider()
+-                    row("gamecontroller", "Gamepad", on: false, available: false)
+-                    RowDivider()
+-                    row("computermouse", "Mouse", on: false, available: false)
+-                }
+ 
+-                Text("Touch always works. A gamepad and a pointer are not wired "
+-                   + "through to Android yet.")
+-                    .font(.system(size: 12))
+-                    .foregroundStyle(Theme.textDim)
+-                    .multilineTextAlignment(.center)
+-                    .padding(.horizontal, 12)
++                    Text("Touch always works. A gamepad and a pointer are not wired "
++                       + "through to Android yet.")
++                        .font(.system(size: 12))
++                        .foregroundStyle(Theme.textDim)
++                        .multilineTextAlignment(.center)
++                        .padding(.horizontal, 12)
+ 
+-                Spacer(minLength: 0)
++                }
++                .padding(20)
+             }
+-            .padding(.horizontal, 20).padding(.top, 18)
+         }
+     }
+ 
+@@ -717,23 +738,24 @@ private struct AndroidStartWarning: View {
+     @State private var wait = 5
+ 
+     var body: some View {
+-        VStack(alignment: .leading, spacing: 14) {
+-            Text("Start Android?").font(.title2.weight(.bold))
+-            Text("This is the emulator. It's slow and it crashes. Don't use it for games.")
+-                .foregroundStyle(.secondary)
+-                .fixedSize(horizontal: false, vertical: true)
+-            HStack {
+-                Button("Cancel", action: onCancel)
+-                Spacer()
+-                Button(wait > 0 ? "Wait \(wait)" : "Start") { onStart() }
+-                    .disabled(wait > 0)
+-                    .buttonStyle(.borderedProminent)
++        ScrollView {
++            VStack(alignment: .leading, spacing: 14) {
++                Text("Start Android?").font(.title2.weight(.bold))
++                Text("This is the emulator. It's slow and it crashes. Don't use it for games.")
++                    .foregroundStyle(.secondary)
++                    .fixedSize(horizontal: false, vertical: true)
++                HStack {
++                    Button("Cancel", action: onCancel)
++                    Spacer()
++                    Button(wait > 0 ? "Wait \(wait)" : "Start") { onStart() }
++                        .disabled(wait > 0)
++                        .buttonStyle(.borderedProminent)
++                }
+             }
++            .padding(22)
++            .frame(maxWidth: 360)
++            .frame(maxWidth: .infinity)
+         }
+-        .padding(22)
+-        .frame(maxWidth: 360)
+-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+-        .padding(.horizontal, 28)
+         .task {
+             while wait > 0 {
+                 try? await Task.sleep(nanoseconds: 1_000_000_000)
+diff --git a/src/app/Husk/GuestImage.swift b/src/app/Husk/GuestImage.swift
+index 438afb5..40af5f9 100644
+--- a/src/app/Husk/GuestImage.swift
++++ b/src/app/Husk/GuestImage.swift
+@@ -68,7 +68,8 @@ final class GuestImage: ObservableObject {
+ 
+     /// Whether to fetch the pre-booted snapshot rather than boot from cold.
+     static var wantsSnapshot: Bool {
+-        UserDefaults.standard.object(forKey: "husk.downloadSnapshot") as? Bool ?? true
++        guard !KFNGuestDisplay.constrainedMemory else { return false }
++        return UserDefaults.standard.object(forKey: "husk.downloadSnapshot") as? Bool ?? true
+     }
+ 
+     /// A machine that has already finished booting, gzipped.
+@@ -295,7 +296,9 @@ final class GuestImage: ObservableObject {
+ 
+     nonisolated var userdataPath: String { documents.appendingPathComponent("lineage-vdb.qcow2").path }
+     nonisolated var varsPath: String { documents.appendingPathComponent("lineage-efi-vars.fd").path }
+-    nonisolated var firmwarePath: String { documents.appendingPathComponent("edk2-aarch64-code.fd").path }
++    nonisolated var firmwarePath: String {
++        Bundle.main.bundleURL.appendingPathComponent("edk2-aarch64-code.fd").path
++    }
+ 
+     private var task: URLSessionDownloadTask?
+ 
+@@ -350,7 +353,8 @@ final class GuestImage: ObservableObject {
+     /// to run apps on the translation layer.
+     nonisolated var androidFiles: [String] {
+         let runner = QemuRunner.shared
+-        return [diskPath, userdataPath, varsPath, varsPath + ".layout", firmwarePath, versionStampPath, imageDigestPath,
++        return [diskPath, userdataPath, varsPath, varsPath + ".layout",
++                documents.appendingPathComponent("edk2-aarch64-code.fd").path, versionStampPath, imageDigestPath,
+                 snapshotStampPath, snapshotDigestPath, snapshotPinsPath, runner.guestRamPath, runner.snapshotSizePath,
+                 runner.snapshotDisplayPath, runner.memoryStrategyPath]
+     }
+@@ -440,17 +444,6 @@ final class GuestImage: ObservableObject {
+     func prepareFirmware() throws {
+         cleanUpPreviousGuest()
+         let fm = FileManager.default
+-        if !fm.fileExists(atPath: firmwarePath) {
+-            guard let src = Bundle.main.path(forResource: "edk2-aarch64-code", ofType: "fd") else {
+-                throw NSError(domain: "husk", code: 1, userInfo: [
+-                    NSLocalizedDescriptionKey: "edk2-aarch64-code.fd missing from the app bundle"])
+-            }
+-            // Copied rather than used in place: pflash wants a plain file and the
+-            // bundle is read-only, and keeping both volumes together in Documents
+-            // makes the pair easy to reason about.
+-            try fm.copyItem(atPath: src, toPath: firmwarePath)
+-            HuskLog.log("guest", "firmware staged to Documents")
+-        }
+         // The UEFI variable store records boot entries as PCI device paths. Adding
+         // or removing a virtio device renumbers the bus, so entries written under a
+         // previous device layout stop resolving -- and the firmware then falls
+@@ -481,7 +474,7 @@ final class GuestImage: ObservableObject {
+             }
+             try? fm.removeItem(atPath: varsPath)
+             try fm.copyItem(atPath: seed, toPath: varsPath)
+-            try? current.write(to: stamp, atomically: true, encoding: .utf8)
++            try current.write(to: stamp, atomically: true, encoding: .utf8)
+         }
+ 
+         // Userdata. Empty on arrival -- 16 GiB virtual, 192 KB on disk -- and
+@@ -534,6 +527,49 @@ final class GuestImage: ObservableObject {
+         }
+     }
+ 
++    func prepareForAndroidBoot() throws {
++        try prepareFirmware()
++        for (path, writable, qcow2) in [
++            (firmwarePath, false, false), (varsPath, true, true),
++            (userdataPath, true, true), (diskPath, true, true)
++        ] {
++            do {
++                let url = URL(fileURLWithPath: path)
++                let file = writable ? try FileHandle(forUpdating: url) : try FileHandle(forReadingFrom: url)
++                defer { try? file.close() }
++                let header = try file.read(upToCount: 4)
++                if path == firmwarePath {
++                    let size = try file.seekToEnd()
++                    guard size == 64 * 1024 * 1024 else {
++                        throw BridgeError.io("Expected a 64 MiB UEFI firmware volume, found \(size) bytes")
++                    }
++                }
++                guard let header, header.count == 4,
++                      !qcow2 || Array(header) == Self.qcow2Magic else {
++                    throw BridgeError.io(qcow2 ? "Invalid QCOW2 header" : "Firmware is empty or truncated")
++                }
++            } catch {
++                let nsError = error as NSError
++                throw BridgeError.io("\((path as NSString).lastPathComponent): "
++                    + "\(nsError.localizedDescription) [\(nsError.domain) \(nsError.code)]")
++            }
++        }
++
++        let share = HuskBridgeFS.shared.shareRoot
++        try FileManager.default.createDirectory(at: share, withIntermediateDirectories: true)
++        for directory in [documents, FileManager.default.temporaryDirectory, share] {
++            let probe = directory.appendingPathComponent("kfn-boot-\(UUID().uuidString)")
++            do {
++                try Data([0]).write(to: probe, options: .withoutOverwriting)
++                try FileManager.default.removeItem(at: probe)
++            } catch {
++                let nsError = error as NSError
++                throw BridgeError.io("\(directory.path): "
++                    + "\(nsError.localizedDescription) [\(nsError.domain) \(nsError.code)]")
++            }
++        }
++    }
++
+     func download() {
+         if case .downloading = state { return }
+         state = .downloading(progress: 0, received: 0, total: 0)
+@@ -841,13 +877,13 @@ final class GuestImage: ObservableObject {
+         // the release says what the bytes should hash to, insist on it -- a
+         // truncated image otherwise installs cleanly and fails much later,
+         // inside QEMU, as something that looks nothing like a bad download.
+-        if let want = manifest?.image.sha256, let got = digest, want != got {
++        if let want = manifest?.image.sha256, digest != want {
+             let bytes = (try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? Int64) ?? -1
+             try? FileManager.default.removeItem(at: tempURL)
+-            HuskLog.log("guest", "image rejected: sha256 \(got.prefix(12)) but the "
++            HuskLog.log("guest", "image rejected: sha256 \(digest?.prefix(12) ?? "unavailable") but the "
+                                + "release says \(want.prefix(12)); \(bytes) bytes, "
+                                + "release has \(manifest?.image.size ?? -1)")
+-            state = .failed("The downloaded image did not match the release. Tap to retry.")
++            state = .failed("Image SHA-256 mismatch. Expected \(want), received \(digest ?? "no digest").")
+             return
+         }
+         // Validate BEFORE installing, so a bad download never becomes the thing
+@@ -956,7 +992,8 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+             try FileManager.default.moveItem(at: location, to: stable)
+         } catch {
+             Task { @MainActor in
+-                self.owner?.failed("could not stage download: \(error.localizedDescription)")
++                let reason = error as NSError
++                self.owner?.failed("Could not stage download: \(reason.localizedDescription) [\(reason.domain) \(reason.code)]")
+             }
+             return
+         }
+@@ -978,7 +1015,10 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+ 
+     func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+         if let error {
+-            Task { @MainActor in self.owner?.failed(error.localizedDescription) }
++            let reason = error as NSError
++            Task { @MainActor in
++                self.owner?.failed("\(reason.localizedDescription) [\(reason.domain) \(reason.code)]")
++            }
+         }
+     }
+ }
+diff --git a/src/app/Husk/HuskBridgeFS.swift b/src/app/Husk/HuskBridgeFS.swift
+index 348b4e9..3fefda2 100644
+--- a/src/app/Husk/HuskBridgeFS.swift
++++ b/src/app/Husk/HuskBridgeFS.swift
+@@ -905,6 +905,40 @@ final class AndroidHost: ObservableObject {
+     private var guestListedPackages = false
+ 
+     /// Poll until the guest's shell answers and Android reports it has booted.
++    @Published var kfnHome = "Waiting for Android Home"
++    @Published var kfnDensity = "DPI applies after boot"
++    @Published var kfnUIError: String?
++    @Published var kfnBridgeError: String?
++    @Published var kfnBootComplete = false
++
++    nonisolated private func prepareKFNHome() async {
++        do {
++            let dpi = try KFNGuestDisplay.applyDensity()
++            await MainActor.run { self.kfnDensity = "\(dpi) DPI confirmed by Android" }
++        } catch {
++            await MainActor.run {
++                self.kfnDensity = "DPI override failed"
++                self.kfnUIError = error.localizedDescription
++            }
++        }
++
++        do {
++            let home = try GuestBridge.shared.run(
++                "am start -W -a android.intent.action.MAIN -c android.intent.category.HOME", timeout: 90)
++            let output = home.out.trimmingCharacters(in: .whitespacesAndNewlines)
++            guard home.status == 0, output.contains("Status: ok") else {
++                throw BridgeError.io("Android Home launch (exit \(home.status)): \(output)")
++            }
++            await MainActor.run { self.kfnHome = "Android reported Home activity started" }
++        } catch {
++            await MainActor.run {
++                self.kfnHome = "Android Home launch failed"
++                self.kfnUIError = [self.kfnUIError, error.localizedDescription]
++                    .compactMap { $0 }.joined(separator: "\n")
++            }
++        }
++    }
++
+     func waitForReady() {
+         guard !polling, !isReady else { return }
+         polling = true
+@@ -924,9 +958,19 @@ final class AndroidHost: ObservableObject {
+                         HuskLog.log("bridge", "guest shell: "
+                                   + who.trimmingCharacters(in: .whitespacesAndNewlines))
+                     }
+-                    let booted = try GuestBridge.shared.shell("getprop sys.boot_completed")
+-                        .trimmingCharacters(in: .whitespacesAndNewlines)
++                    let property = try GuestBridge.shared.run("getprop sys.boot_completed", timeout: 10)
++                    guard property.status == 0 else {
++                        throw BridgeError.io("getprop sys.boot_completed exited \(property.status): \(property.out)")
++                    }
++                    let booted = property.out.trimmingCharacters(in: .whitespacesAndNewlines)
+                     if booted == "1" {
++                        GuestBridge.shared.holdConnection()
++                        await MainActor.run {
++                            self?.kfnBootComplete = true
++                            self?.status = "Preparing Android Home…"
++                            self?.kfnBridgeError = nil
++                        }
++                        await self?.prepareKFNHome()
+                         await MainActor.run {
+                             self?.isReady = true
+                             self?.status = "Android is ready"
+@@ -937,16 +981,19 @@ final class AndroidHost: ObservableObject {
+                         // connections worked for the first hundred seconds of
+                         // the last session and not afterwards, so the moment the
+                         // guest first answers is the moment to claim one.
+-                        GuestBridge.shared.holdConnection()
+                         await self?.quietAbsentHardware()
+                         await self?.refreshPackages()
+                         await MainActor.run { self?.dumpDiagnostics() }
+                         return
+                     }
+-                    await MainActor.run { self?.status = "Android is booting…" }
++                    await MainActor.run {
++                        self?.status = "Android is booting…"
++                        self?.kfnBridgeError = nil
++                    }
+                 } catch {
+                     GuestBridge.shared.disconnect()
+                     await MainActor.run {
++                        self?.kfnBridgeError = error.localizedDescription
+                         self?.status = attempt < 4 ? "Starting Android…"
+                                                    : "Waiting for Android (\(attempt * 3)s)…"
+                     }
+diff --git a/src/app/Husk/HuskMetalView.swift b/src/app/Husk/HuskMetalView.swift
+index 70a0c25..ee57fd0 100644
+--- a/src/app/Husk/HuskMetalView.swift
++++ b/src/app/Husk/HuskMetalView.swift
+@@ -14,6 +14,8 @@ final class HuskMetalView: MTKView {
+     private var pipelineState: MTLRenderPipelineState?
+     private var texture: MTLTexture?
+     private var textureGeneration: UInt64 = .max
++    private var reportedFrameSize: CGSize = .zero
++    private var lastTouch: (Int32, Int32)?
+     private var lastSequence: UInt64 = .max
+ 
+     /// Guest surface size, for mapping touches back into guest coordinates.
+@@ -76,8 +78,14 @@ final class HuskMetalView: MTKView {
+     }
+ 
+     private func send(_ touch: UITouch, down: Bool) {
+-        guard let (x, y) = guestPoint(from: touch.location(in: self)) else { return }
+-        husk_display_send_pointer(x, y, down)
++        let point = guestPoint(from: touch.location(in: self))
++        if down, let point {
++            lastTouch = point
++            husk_display_send_pointer(point.0, point.1, true)
++        } else if !down, let position = point ?? lastTouch, lastTouch != nil {
++            lastTouch = nil
++            husk_display_send_pointer(position.0, position.1, false)
++        }
+     }
+ 
+     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+@@ -155,6 +163,16 @@ extension HuskMetalView: MTKViewDelegate {
+         enc.setFragmentTexture(texture, index: 0)
+         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+         enc.endEncoding()
++        let size = CGSize(width: texture.width, height: texture.height)
++        if size != reportedFrameSize {
++            reportedFrameSize = size
++            buffer.addCompletedHandler { command in
++                let status = command.status == .completed
++                    ? "Software frame submitted · \(Int(size.width)) × \(Int(size.height))"
++                    : "Metal render failed: \(command.error?.localizedDescription ?? "unknown error")"
++                DispatchQueue.main.async { QemuRunner.shared.kfnFrameStatus = status }
++            }
++        }
+         buffer.present(drawable)
+         buffer.commit()
+     }
+diff --git a/src/app/Husk/IncomingFiles.swift b/src/app/Husk/IncomingFiles.swift
+index 6458f39..a70734c 100644
+--- a/src/app/Husk/IncomingFiles.swift
++++ b/src/app/Husk/IncomingFiles.swift
+@@ -259,26 +259,28 @@ struct IncomingChooser: View {
+     }
+ 
+     var body: some View {
+-        VStack(alignment: .leading, spacing: 18) {
+-            VStack(alignment: .leading, spacing: 4) {
+-                Text("Add to Husk").font(.title2.weight(.bold))
+-                Text(title).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+-            }
++        ScrollView {
++            VStack(alignment: .leading, spacing: 18) {
++                VStack(alignment: .leading, spacing: 4) {
++                    Text("Add to Husk").font(.title2.weight(.bold))
++                    Text(title).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
++                }
+ 
+-            choice(icon: "bolt.fill", title: "Translation Layer",
+-                   detail: "Runs the game directly on your iPhone, without starting Android. Best for games.") {
+-                incoming.sendToTranslationLayer()
+-            }
+-            choice(icon: "apps.iphone", title: "Android",
+-                   detail: androidDetail) {
+-                incoming.sendToAndroid()
+-            }
++                choice(icon: "bolt.fill", title: "Translation Layer",
++                       detail: "Runs the game directly on your iPhone, without starting Android. Best for games.") {
++                    incoming.sendToTranslationLayer()
++                }
++                choice(icon: "apps.iphone", title: "Android",
++                       detail: androidDetail) {
++                    incoming.sendToAndroid()
++                }
+ 
+-            Button("Cancel", role: .cancel) { incoming.discard() }
+-                .frame(maxWidth: .infinity)
+-                .padding(.top, 2)
++                Button("Cancel", role: .cancel) { incoming.discard() }
++                    .frame(maxWidth: .infinity)
++                    .padding(.top, 2)
++            }
++            .padding(22)
+         }
+-        .padding(22)
+     }
+ 
+     private var androidDetail: String {
+diff --git a/src/app/Husk/ItemPages.swift b/src/app/Husk/ItemPages.swift
+index 5f370fd..59d5f25 100644
+--- a/src/app/Husk/ItemPages.swift
++++ b/src/app/Husk/ItemPages.swift
+@@ -697,6 +697,9 @@ struct AndroidSystemPage: View {
+             }
+ 
+             Section("Settings") {
++                NavigationLink { KFNAndroidDiagnostics() } label: {
++                    Label("Android Diagnostics", systemImage: "stethoscope")
++                }
+                 NavigationLink { PerformanceSettings() } label: { Label("Performance", systemImage: "speedometer") }
+                 NavigationLink { InputSettings() } label: { Label("Input", systemImage: "hand.tap") }
+                 NavigationLink { NetworkSettings() } label: { Label("Network", systemImage: "globe") }
+@@ -712,7 +715,7 @@ struct AndroidSystemPage: View {
+ 
+     private var status: String {
+         if running {
+-            if host.isReady { return "Running" }
++            if host.isReady { return host.kfnHome }
+             return runner.setupMessage ?? (runner.bootProgress > 0 ? "Starting · \(runner.bootProgress)%" : "Starting…")
+         }
+         switch guest.state {
+diff --git a/src/app/Husk/JITBootstrap.swift b/src/app/Husk/JITBootstrap.swift
+index 07822c8..a4b9c72 100644
+--- a/src/app/Husk/JITBootstrap.swift
++++ b/src/app/Husk/JITBootstrap.swift
+@@ -164,7 +164,7 @@ enum JITBootstrap {
+     /// Whether Husk has JIT now: a debugger marked it, or the region is already held. Before iOS 26 this tries, once, to make
+     /// the region itself, which is all TrollStore and jailbroken devices need. Cheap after the first call, and logs nothing.
+     static var ready: Bool {
+-        if debuggedFlag || prewarmed || isLive { return true }
++        if debuggedFlag || prewarmed || isLive || mapJITResult == true { return true }
+         guard canGrantOwnJIT, !selfGrantTried else { return false }
+         return prewarm()
+     }
+diff --git a/src/app/Husk/KFNAndroidSettings.swift b/src/app/Husk/KFNAndroidSettings.swift
+new file mode 100644
+index 0000000..6ca6394
+--- /dev/null
++++ b/src/app/Husk/KFNAndroidSettings.swift
+@@ -0,0 +1,114 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++import SwiftUI
++
++enum KFNGuestDisplay {
++    static let presets = ["480x1040", "360x776", "720x1560"]
++    static let densities = [160, 240, 320, 400]
++    static let resolutionKey = "kfn.android.resolution"
++    static let densityKey = "kfn.android.density"
++
++    static var resolution: (w: Int, h: Int) {
++        let selected = UserDefaults.standard.string(forKey: resolutionKey)
++        switch selected {
++        case "360x776": return (360, 776)
++        case "720x1560": return (720, 1560)
++        default: return (480, 1040)
++        }
++    }
++
++    static var density: Int {
++        let value = UserDefaults.standard.integer(forKey: densityKey)
++        return densities.contains(value) ? value : 240
++    }
++
++    static let constrainedMemory = ProcessInfo.processInfo.physicalMemory < 3328 * 1024 * 1024
++
++    static func applyDensity() throws -> Int {
++        let requested = density
++        let result = try GuestBridge.shared.run("wm density \(requested)", timeout: 20)
++        guard result.status == 0 else {
++            throw BridgeError.io("wm density exited \(result.status): \(result.out)")
++        }
++        let report = try GuestBridge.shared.run("wm density", timeout: 20)
++        let lines = report.out.split(separator: "\n").map {
++            $0.trimmingCharacters(in: .whitespacesAndNewlines)
++        }
++        let effective = lines.first { $0.hasPrefix("Override density:") }
++            ?? lines.first { $0.hasPrefix("Physical density:") }
++        guard report.status == 0, effective?.split(separator: " ").last == String(requested) else {
++            throw BridgeError.io("Android did not confirm \(requested) DPI: \(report.out)")
++        }
++        return requested
++    }
++}
++
++struct KFNAndroidDiagnostics: View {
++    @ObservedObject private var guest = GuestImage.shared
++    @ObservedObject private var runner = QemuRunner.shared
++    @ObservedObject private var host = AndroidHost.shared
++    @ObservedObject private var jit = JITCoordinator.shared
++    @State private var showLogs = false
++    @State private var now = Date()
++
++    private var imageStatus: String {
++        switch guest.state {
++        case .missing: return "Missing"
++        case .downloading(let progress, _, _): return "Downloading · \(Int(progress * 100))%"
++        case .installing: return "Validating and installing"
++        case .ready: return "Installed · QCOW2 header validated"
++        case .failed: return "Failed"
++        }
++    }
++
++    private var jitStatus: String {
++        if JITBootstrap.isLive || JITBootstrap.prewarmed { return "Executable region verified" }
++        if JITBootstrap.mapJITResult == true { return "MAP_JIT execution verified" }
++        if jit.busy { return jit.status ?? "Enabling JIT" }
++        if JITBootstrap.debuggedFlag { return "Debug flag set · execution pending" }
++        return "Executable memory unverified"
++    }
++
++    private var failure: String {
++        if case .failed(let reason) = guest.state { return reason }
++        if let error = runner.kfnFailure ?? host.kfnUIError ?? jit.error ?? JITBootstrap.lastFailure { return error }
++        if let start = runner.startedAt, !host.kfnBootComplete, now.timeIntervalSince(start) > 900 {
++            return "Android has not reported boot completion after 15 minutes. "
++                + (host.kfnBridgeError ?? "Check the last serial milestone and console.")
++        }
++        return "None recorded"
++    }
++
++    var body: some View {
++        HuskForm {
++            Section("Android guest") {
++                detail("Image", imageStatus)
++                detail("JIT", jitStatus)
++                detail("QEMU initialization", runner.kfnStage)
++                detail("Guest boot", host.kfnBootComplete ? "sys.boot_completed = 1" :
++                    "\(runner.bootProgress)% · \(runner.setupMessage ?? "Waiting for serial output")")
++                detail("Android UI", host.kfnHome + " · " + runner.kfnFrameStatus)
++                detail("Guest display", host.kfnDensity)
++                if let error = host.kfnBridgeError, !host.isReady {
++                    detail("Last bridge result", error)
++                }
++                detail("Failure reason", failure)
++                if let previous = runner.kfnPreviousStage {
++                    detail("Previous run", "Last recorded stage: \(previous). Check crash or jetsam logs for the cause.")
++                }
++            }
++            Section {
++                Button("View and share logs") { showLogs = true }
++            }
++        }
++        .navigationTitle("Android Diagnostics")
++        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { now = $0 }
++        .sheet(isPresented: $showLogs) { LogView() }
++    }
++
++    private func detail(_ title: String, _ value: String) -> some View {
++        VStack(alignment: .leading, spacing: 4) {
++            Text(title).font(.headline)
++            Text(value).foregroundStyle(.secondary).textSelection(.enabled)
++        }
++    }
++}
+diff --git a/src/app/Husk/QemuRunner.swift b/src/app/Husk/QemuRunner.swift
+index 98bcd0f..ef764e8 100644
+--- a/src/app/Husk/QemuRunner.swift
++++ b/src/app/Husk/QemuRunner.swift
+@@ -11,6 +11,16 @@ import os
+ /// until the guest shuts down, so this thread belongs to QEMU for the session.
+ final class QemuRunner: ObservableObject {
+     static let shared = QemuRunner()
++    @Published var kfnStage = "Not started"
++    @Published var kfnFailure: String?
++    @Published var kfnFrameStatus = "Waiting for a displayed frame"
++    let kfnPreviousStage = UserDefaults.standard.string(forKey: "kfn.android.lastStage")
++
++    private func recordKFNStage(_ stage: String) {
++        UserDefaults.standard.set(stage, forKey: "kfn.android.lastStage")
++        DispatchQueue.main.async { self.kfnStage = stage }
++    }
++
+     private var thread: Thread?
+     private(set) var isRunning = false
+ 
+@@ -190,7 +200,7 @@ final class QemuRunner: ObservableObject {
+         (glProven ? "gl" : "sw")
+             + (soundEnabled ? "+snd" : "")
+             + (landscapeGuest ? "+land" : "")
+-            + (customResolution.map { "+\($0.w)x\($0.h)" } ?? "")
++            + "+\(panelResolution.w)x\(panelResolution.h)"
+     }
+ 
+     /// Whether Husk saves the machine on its own once Android settles.
+@@ -201,7 +211,7 @@ final class QemuRunner: ObservableObject {
+     /// until today could take the whole app down with it. The manual button in
+     /// the library is unaffected either way.
+     nonisolated static var autoSaveEnabled: Bool {
+-        UserDefaults.standard.object(forKey: "husk.autoSave") as? Bool ?? true
++        UserDefaults.standard.object(forKey: "husk.autoSave") as? Bool ?? !KFNGuestDisplay.constrainedMemory
+     }
+ 
+     nonisolated(unsafe) static var qemuReady = false
+@@ -697,7 +707,8 @@ final class QemuRunner: ObservableObject {
+         // machine. Folding the display choice into the strategy means the first
+         // launch after GL starts working boots cold once, then re-snapshots,
+         // rather than failing to restore.
+-        GuestImage.shared.hasShippedSnapshot
++        if KFNGuestDisplay.constrainedMemory { return "kfn-anonymous-v1-" + machineStamp }
++        return GuestImage.shared.hasShippedSnapshot
+             ? "shipped-snapshot-v10"
+             : "file-backed-lineage-v2-" + QemuRunner.machineStamp
+     }
+@@ -710,6 +721,7 @@ final class QemuRunner: ObservableObject {
+     /// user the app. Evaluated once and cached, because the answer is used both
+     /// to size the guest and to build the command line, and they must agree.
+     private lazy var ramFileReady: Bool = {
++        guard !KFNGuestDisplay.constrainedMemory else { return false }
+         let needBytes = Int64(6144 + 768) * 1024 * 1024
+         let dir = (guestRamPath as NSString).deletingLastPathComponent
+ 
+@@ -816,19 +828,9 @@ final class QemuRunner: ObservableObject {
+         return nil
+     }
+ 
+-    /// Guest resolution, shaped like the screen it will be stretched onto.
+-    ///
+-    /// The blit scales the guest texture across the whole window with no regard
+-    /// for aspect ratio, so a 360x640 guest (0.5625) drawn onto a 1206x2622
+-    /// phone (0.460) comes out visibly squashed. Keeping the width at 360 --
+-    /// the emulated cost is per pixel, and this is already the cheapest useful
+-    /// size -- and deriving the height from the real screen makes the two
+-    /// shapes agree, so nothing has to be letterboxed or distorted.
+-    ///
+-    /// Rounded to a multiple of 8: graphics stacks are happier with aligned
+-    /// strides, and the error is under half a percent of the height.
++    /// Physical guest panel size, also used by the GL touch mapper.
+     private var guestResolution: (w: Int, h: Int) {
+-        let r = computedGuestResolution
++        let r = QemuRunner.panelResolution
+         QemuRunner.lastGuestRes = r
+         return r
+     }
+@@ -850,16 +852,7 @@ final class QemuRunner: ObservableObject {
+         UserDefaults.standard.bool(forKey: "husk.landscapeGuest")
+     }
+ 
+-    /// A panel size chosen by hand, when there is one.
+-    ///
+-    /// It overrides everything below -- including the size pinned by a shipped
+-    /// snapshot -- because someone who typed a resolution meant it. That does
+-    /// mean the shipped snapshot cannot be used: it was captured against its
+-    /// own panel, and a machine whose display differs is a different machine.
+-    /// Nothing special is needed to arrange that, only the stamp: a custom size
+-    /// changes it, the restore path already refuses a machine whose stamp does
+-    /// not match, and the first launch after a change boots cold and saves a
+-    /// new one.
++    /// Preserve existing custom display preferences.
+     nonisolated static var customResolution: (w: Int, h: Int)? {
+         let d = UserDefaults.standard
+         guard d.bool(forKey: "husk.customRes") else { return nil }
+@@ -879,32 +872,11 @@ final class QemuRunner: ObservableObject {
+         return (Int((Double(w) / 8).rounded()) * 8, Int((Double(h) / 8).rounded()) * 8)
+     }
+ 
+-    private var computedGuestResolution: (w: Int, h: Int) {
+-        if let custom = QemuRunner.customResolution { return custom }
+-
+-        // A shipped snapshot fixes the resolution: it was saved against one,
+-        // and a machine whose display differs is a different machine.
+-        if GuestImage.shared.hasShippedSnapshot, !QemuRunner.landscapeGuest {
+-            // From the manifest the snapshot was published with, not a constant
+-            // compiled into this build -- an app older than a snapshot cannot
+-            // know the machine it was saved on.
+-            let pins = GuestImage.shared.snapshotPins
+-            return (pins.xres, pins.yres)
+-        }
+-        if QemuRunner.landscapeGuest {
+-            // The shipped snapshot's own panel, turned. Keeping the same pixel
+-            // count means the same memory footprint and the same load on TCG;
+-            // only the shape changes.
+-            let pins = GuestImage.shared.snapshotPins
+-            let short = min(pins.xres, pins.yres), long = max(pins.xres, pins.yres)
+-            return (long, short)
+-        }
+-        let size = HuskGLView.pixelSize
+-        guard size.width > 0, size.height > 0 else { return (360, 640) }
+-        let w = 360
+-        let exact = Double(w) * Double(size.height) / Double(size.width)
+-        let h = max(480, Int((exact / 8).rounded()) * 8)
+-        return (w, h)
++    nonisolated static var panelResolution: (w: Int, h: Int) {
++        if let custom = customResolution { return custom }
++
++        let preset = KFNGuestDisplay.resolution
++        return landscapeGuest ? (preset.h, preset.w) : preset
+     }
+ 
+     private var machineCpu: String {
+@@ -917,6 +889,14 @@ final class QemuRunner: ObservableObject {
+     }
+ 
+     private func guestMemoryMiB() -> Int {
++        if KFNGuestDisplay.constrainedMemory {
++            let available = Int(husk_ios_available_memory() / (1024 * 1024))
++            let target = available > 0 ? max(1024, min(1536, available - 512)) : 1024
++            lastGuestMiB = target
++            HuskLog.log("qemu", "low-memory profile: \(target) MiB guest, \(available) MiB available before init")
++            return target
++        }
++
+         // Same reasoning as the resolution: the shipped snapshot was saved with
+         // exactly this much RAM, and QEMU rejects a restore that differs by a
+         // byte. No probing, no stepping down -- this number or nothing.
+@@ -1100,7 +1080,7 @@ final class QemuRunner: ObservableObject {
+             "-cpu", machineCpu,
+             "-smp", "\(machineSmp)",
+             "-m", "\(memMiB)",
+-            "-accel", "tcg,tb-size=256,thread=multi,split-wx=on",
++            "-accel", "tcg,tb-size=\(KFNGuestDisplay.constrainedMemory ? 64 : 256),thread=multi,split-wx=on",
+ 
+             // The balloon was written earlier and never put on the machine, so
+             // nothing could ever reclaim guest memory. With it present the guest
+@@ -1243,8 +1223,8 @@ final class QemuRunner: ObservableObject {
+         // 9p exports a directory that must already exist when QEMU starts.
+         HuskBridgeFS.shared.prepare()
+         HuskLog.log("qemu", "spawning QEMU thread (stack 16 MiB)")
+-        t.start()
+         startSerialTailer()
++        t.start()
+     }
+ 
+     /// Set once the GL stack has been shown to work on this device. Persisted,
+@@ -1283,7 +1263,7 @@ final class QemuRunner: ObservableObject {
+         // was missing was not a reason to allow it but a way to tell the two
+         // kinds of snapshot apart, which snapshotDisplay now does -- a machine
+         // saved in the wrong display mode is cold-booted instead of restored.
+-        guard QemuRunner.gpuModeEnabled else { return false }
++        guard !KFNGuestDisplay.constrainedMemory, QemuRunner.gpuModeEnabled else { return false }
+         return UserDefaults.standard.bool(forKey: "husk.glProven")
+     }
+ 
+@@ -1344,7 +1324,8 @@ final class QemuRunner: ObservableObject {
+     }
+ 
+     private func run() {
+-        probeGL()
++        recordKFNStage("Preparing QEMU and graphics")
++        if !KFNGuestDisplay.constrainedMemory { probeGL() }
+         let args = (profile == .phase0Alpine) ? phase0Arguments() : phase1Arguments()
+         HuskLog.log("qemu", "profile: \(profile.rawValue)")
+         HuskLog.log("qemu", "DISPLAY MODE: "
+@@ -1409,11 +1390,13 @@ final class QemuRunner: ObservableObject {
+         // in saveState().
+         if QemuRunner.glProven { setenv("HUSK_VIRGL_SNAPSHOT", "1", 1) }
+ 
++        recordKFNStage("Entering qemu_init · \(lastGuestMiB) MiB guest RAM · TCG split-wx")
+         HuskLog.log("qemu", "calling qemu_init() -- JIT allocation happens inside this")
+         argv.withUnsafeMutableBufferPointer { buf in
+             qemu_init(Int32(args.count), buf.baseAddress)
+         }
+         HuskLog.log("qemu", "qemu_init() returned")
++        recordKFNStage("Initialized · \(lastGuestMiB) MiB guest RAM")
+         // Nothing in QEMU may be called before this point -- its locks do not
+         // exist yet, and bql_lock() on an uninitialised mutex aborts the
+         // process. husk_display_gl_early() says so in its own comment and I
+@@ -1477,12 +1460,18 @@ final class QemuRunner: ObservableObject {
+         // the new renderer never created, and nothing is ever drawn again.
+         let wantDisplay = QemuRunner.machineStamp
+         let haveDisplay = QemuRunner.shared.snapshotDisplay ?? "sw"
+-        let displayFits = (wantDisplay == haveDisplay)
++        let pins = GuestImage.shared.snapshotPins
++        let shippedDisplayFits = GuestImage.shared.hasShippedSnapshot
++            && haveDisplay == "sw" && !QemuRunner.glProven && !QemuRunner.soundEnabled
++            && QemuRunner.bootGuestRes.w == pins.xres && QemuRunner.bootGuestRes.h == pins.yres
++        let displayFits = wantDisplay == haveDisplay || shippedDisplayFits
+         if !displayFits {
+             HuskLog.log("qemu", "saved machine is a \(haveDisplay) machine and this one is "
+                               + "\(wantDisplay); booting cold and saving a new one")
+         }
+-        let restored = snapshotFits && displayFits && husk_snapshot_load_at_startup()
++        let restored = snapshotFits && displayFits
++            && !(KFNGuestDisplay.constrainedMemory && GuestImage.shared.hasShippedSnapshot)
++            && husk_snapshot_load_at_startup()
+         HuskLog.log("qemu", restored
+             ? "restored a saved machine -- Android is already booted"
+             : "no saved machine; booting Android from cold")
+@@ -1530,6 +1519,7 @@ final class QemuRunner: ObservableObject {
+ 
+         startMemoryWatch()
+ 
++        recordKFNStage("Running · \(lastGuestMiB) MiB guest RAM · \(glUp ? "GPU" : "software")")
+         HuskLog.log("qemu", "entering qemu_main_loop() -- this does not return until shutdown")
+         qemu_main_loop()
+ 
+@@ -1537,7 +1527,12 @@ final class QemuRunner: ObservableObject {
+         HuskLog.logFootprint("after-main-loop")
+         qemu_cleanup()
+         HuskLog.log("qemu", "qemu_cleanup() done")
+-        isRunning = false
++        QemuRunner.qemuReady = false
++        recordKFNStage("Stopped")
++        DispatchQueue.main.async {
++            self.isRunning = false
++            self.kfnFailure = "QEMU main loop returned. See the console for the last guest output."
++        }
+     }
+ 
+     /// Sample memory every few seconds for the whole session.
+@@ -1761,6 +1756,10 @@ final class QemuRunner: ObservableObject {
+                     if line.isEmpty { continue }
+ 
+                     HuskLog.log("guest", line)
++                    if line.contains("Kernel panic - not syncing:") {
++                        let failure = line
++                        DispatchQueue.main.async { QemuRunner.shared.kfnFailure = failure }
++                    }
+ 
+                     // Say what the guest is doing, so a long first boot does
+                     // not look like a hang.
+diff --git a/src/app/Husk/SettingsTab.swift b/src/app/Husk/SettingsTab.swift
+index e0fcd7c..158f2fb 100644
+--- a/src/app/Husk/SettingsTab.swift
++++ b/src/app/Husk/SettingsTab.swift
+@@ -383,6 +383,9 @@ struct PerformanceSettings: View {
+ // MARK: - Input
+ 
+ struct InputSettings: View {
++    @AppStorage(KFNGuestDisplay.resolutionKey) private var resolution = "480x1040"
++    @AppStorage(KFNGuestDisplay.densityKey) private var density = 240
++    @ObservedObject private var guestRunner = QemuRunner.shared
+     @State private var landscapeGuest =
+         UserDefaults.standard.bool(forKey: "husk.landscapeGuest")
+     @State private var customRes = UserDefaults.standard.bool(forKey: "husk.customRes")
+@@ -413,13 +416,31 @@ struct InputSettings: View {
+ 
+     var body: some View {
+         HuskForm {
++            Section {
++                Picker("Resolution", selection: $resolution) {
++                    ForEach(KFNGuestDisplay.presets, id: \.self) { preset in
++                        Text(preset.replacingOccurrences(of: "x", with: " × ")).tag(preset)
++                    }
++                }
++                .disabled(customRes || guestRunner.isRunning)
++                Picker("Density", selection: $density) {
++                    ForEach(KFNGuestDisplay.densities, id: \.self) { dpi in
++                        Text("\(dpi) DPI").tag(dpi)
++                    }
++                }
++                .disabled(guestRunner.isRunning)
++            } header: {
++                Text("Android display")
++            } footer: {
++                Text("Start with 480 × 1040 at 240 DPI. Settings take effect the next time Android starts.")
++            }
+             Section {
+                 Picker("Screen", selection: $landscapeGuest) {
+                     Text("Portrait").tag(false)
+                     Text("Landscape").tag(true)
+                 }
+                 .pickerStyle(.segmented)
+-                .disabled(customRes)
++                .disabled(customRes || guestRunner.isRunning)
+                 .onChange(of: landscapeGuest) { v in
+                     UserDefaults.standard.set(v, forKey: "husk.landscapeGuest")
+                     HuskLog.log("ui", v ? "guest panel will be landscape"
+diff --git a/src/app/project.yml b/src/app/project.yml
+index 6f02bdc..d72feaf 100644
+--- a/src/app/project.yml
++++ b/src/app/project.yml
+@@ -117,8 +117,13 @@ targets:
+           - "Security"
+           # On-device pairing for Built-in StikJIT, built by scripts/build_rppairing_ios.sh.
+           - "-lhusk_rppairing"
++    # The packaging script keeps the matching 3.4 release resources and extensions.
++    # Link against the exact dylibs that will be installed with the rebuilt host.
+     dependencies:
+-      # Built-in StikJIT's debugger process. Embedded into PlugIns/.
++      - framework: ../../build/ios-arm64/lib/libqemu-aarch64-softmmu.dylib
++      - framework: Frameworks/libFilePickerFix.dylib
++
++  # Built-in StikJIT's debugger process. Embedded into PlugIns/.
+       - target: HuskJITHelper
+       # The download Live Activity (Lock Screen and Dynamic Island). Embedded into PlugIns/.
+       - target: HuskDownloadsWidget
