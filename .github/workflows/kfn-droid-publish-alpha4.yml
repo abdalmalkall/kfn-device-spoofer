@@ -1,0 +1,113 @@
+name: Publish KFN Droid alpha4 to Sileo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kfn-droid/publish-alpha4.request"
+
+permissions:
+  contents: write
+
+# Share the publishing lock with the Spoofer workflow, since both update docs/Packages.
+concurrency:
+  group: kfn-package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15-intel
+    steps:
+      - name: Check out exact release request
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Check release version and run package tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fxq 'KFN Droid 0.1.0~alpha4' kfn-droid/publish-alpha4.request
+          grep -Fxq 'VERSION = "0.1.0~alpha4"' kfn-droid/package_rootless.py
+          python3 -m unittest discover -s kfn-droid -v
+
+      - name: Install Debian packaging tools
+        shell: bash
+        run: |
+          if ! command -v dpkg-deb >/dev/null || ! command -v dpkg-scanpackages >/dev/null; then
+            brew install dpkg
+          fi
+
+      - name: Fetch version-pinned Husk inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/husk-input"
+          cd "$RUNNER_TEMP/husk-input"
+          curl --fail --location --retry 4 -o Husk.ipa \
+            https://github.com/Leviidev/Husk/releases/download/3.4/Husk.ipa
+          base=https://raw.githubusercontent.com/Leviidev/Husk/acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a
+          curl --fail --location --retry 3 "$base/LICENSE" -o LICENSE
+          curl --fail --location --retry 3 "$base/src/app/Husk/Husk.entitlements" -o Husk.entitlements
+
+      - name: Rebuild and verify signed alpha4 Debian packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 kfn-droid/package_rootless.py \
+            --ipa "$RUNNER_TEMP/husk-input/Husk.ipa" \
+            --entitlements "$RUNNER_TEMP/husk-input/Husk.entitlements" \
+            --license "$RUNNER_TEMP/husk-input/LICENSE" \
+            --out "$RUNNER_TEMP/kfn-droid-release"
+          for id in com.kfn.droid com.kfn.droid.runtime1 com.kfn.droid.runtime2 com.kfn.droid.runtime3 com.kfn.droid.runtime4; do
+            deb="$RUNNER_TEMP/kfn-droid-release/${id}_0.1.0~alpha4_iphoneos-arm64.deb"
+            test -s "$deb"
+            test "$(dpkg-deb -f "$deb" Package)" = "$id"
+            test "$(dpkg-deb -f "$deb" Version)" = '0.1.0~alpha4'
+            test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm64
+          done
+          test "$(find "$RUNNER_TEMP/kfn-droid-release" -maxdepth 1 -name '*.deb' | wc -l | tr -d ' ')" = 5
+
+      - name: Stage alpha4, regenerate shared Sileo metadata, validate index
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p docs/debs
+          cp "$RUNNER_TEMP/kfn-droid-release/"*.deb docs/debs/
+          python3 scripts/update_apt.py
+          python3 - <<'PY'
+          from pathlib import Path
+          content = Path('docs/Packages').read_text()
+          stanzas = [dict(line.split(': ', 1) for line in block.splitlines() if ': ' in line)
+                     for block in content.split('\n\n') if block.strip()]
+          for package in ['com.kfn.droid'] + [f'com.kfn.droid.runtime{i}' for i in range(1, 5)]:
+              found = [s for s in stanzas if s.get('Package') == package and s.get('Version') == '0.1.0~alpha4']
+              if len(found) != 1:
+                  raise SystemExit(f'Expected exactly one alpha4 APT entry for {package}, got {len(found)}')
+              target = Path('docs') / found[0]['Filename'].removeprefix('./')
+              if not target.is_file():
+                  raise SystemExit(f'Missing indexed Debian file: {target}')
+          print('All five alpha4 packages are present in the APT index.')
+          PY
+
+      - name: Upload publication audit artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KFN-Droid-alpha4-published-packages
+          path: ${{ runner.temp }}/kfn-droid-release/*.deb
+          if-no-files-found: error
+
+      - name: Publish only validated package files and indexes to main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/debs/com.kfn.droid*alpha4* docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish KFN Droid 0.1.0~alpha4 to Sileo"
+            git fetch origin main
+            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+            git push origin HEAD:main
+          fi
