@@ -124,8 +124,9 @@ The workflow has read-only repository permissions and uploads artifacts to Actio
   share the app and serial logs. If iOS terminates the app, collect any relevant
   crash or JetsamEvent report alongside the last startup stage.
 - Android startup checks the container, UEFI variables and userdata first. QEMU
-  reads firmware directly from the signed app bundle. A release digest is enforced
-  when the guest manifest supplies one. The system image, EFI variables and
+  reads firmware directly from the signed app bundle. Downloads must match the
+  [guest manifest](https://github.com/Leviidev/Husk/releases/download/lineage-v2/manifest.json)
+  or the pinned v12 fallback, which is 2.06 GB. The system image, EFI variables and
   userdata must have a QCOW2 header before QEMU starts.
 - On devices below 3328 MiB physical RAM the first test uses the software renderer,
   1024–1536 MiB anonymous guest RAM and a 64 MiB requested TCG cache with split W^X.
@@ -135,7 +136,7 @@ The workflow has read-only repository permissions and uploads artifacts to Actio
 - In **Settings > Android > Input**, start with **480 × 1040 at 240 DPI**.
   Select **360 × 776** or **720 × 1560** and **160, 240, 320, or 400 DPI** as needed.
   The settings are persisted and take effect on the next guest start. Android's
-  window manager applies and confirms the DPI override over the guest bridge.
+  window manager applies and confirms the logical size and DPI over the guest bridge.
 - On iPhone X with iOS 16.7.16 and Dopamine, verify that the five packages install,
   Android downloads, the JIT probe verifies executable memory, and the actual
   Android launcher appears and responds. Check portrait and rotated touch at all

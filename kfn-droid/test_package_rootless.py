@@ -111,11 +111,13 @@ class PackageTests(unittest.TestCase):
             license_file = root / "LICENSE"
             license_file.write_text("Fixture license")
             out = root / "packages"
+            host = root / "Husk-alpha6"
+            host.write_bytes(b"rebuilt executable")
             subprocess.run([
                 sys.executable, str(Path(__file__).with_name("package_rootless.py")),
                 "--ipa", str(ipa), "--license", str(license_file),
                 "--entitlements", str(root / "unused"), "--out", str(out),
-                "--allow-unverified", "--skip-sign",
+                "--allow-unverified", "--skip-sign", "--source-executable", str(host),
             ], check=True, capture_output=True, text=True)
             files = {}
             for deb in out.glob("*.deb"):
@@ -137,6 +139,9 @@ class PackageTests(unittest.TestCase):
             for deb in out.glob("*.deb"):
                 subprocess.run(["dpkg-deb", "-x", str(deb), str(extracted)], check=True)
             app = extracted / APP_PATH
+            self.assertEqual((app / "Husk").read_bytes(), host.read_bytes())
+            info = plistlib.loads((app / "Info.plist").read_bytes())
+            self.assertEqual(info["HuskBuildCommit"], "acfd7bc-kfn-alpha6")
             source = root / "expected"
             shutil.copytree(app, source)
             (app / "Frameworks/Renderer.framework/Renderer").chmod(0o644)

@@ -459,7 +459,7 @@ index 86369d5..1cd2d50 100644
              while wait > 0 {
                  try? await Task.sleep(nanoseconds: 1_000_000_000)
 diff --git a/src/app/Husk/GuestImage.swift b/src/app/Husk/GuestImage.swift
-index 438afb5..40af5f9 100644
+index 438afb5..dd3ff79 100644
 --- a/src/app/Husk/GuestImage.swift
 +++ b/src/app/Husk/GuestImage.swift
 @@ -68,7 +68,8 @@ final class GuestImage: ObservableObject {
@@ -472,7 +472,36 @@ index 438afb5..40af5f9 100644
      }
 
      /// A machine that has already finished booting, gzipped.
-@@ -295,7 +296,9 @@ final class GuestImage: ObservableObject {
+@@ -104,11 +105,18 @@ final class GuestImage: ObservableObject {
+     static let snapshotXres = 360
+     static let snapshotYres = 800
+
++    private static let pinnedImage = GuestManifest.Image(
++        file: "vda-v12.qcow2",
++        sha256: "a8dbaecc8fdcd682991b078d6bbb7df6972e459208634fa8dcbad24f17208d6a",
++        size: 2_057_568_256)
++
+     static var imageURL: URL {
+         URL(string: "https://github.com/Leviidev/Husk/releases/download/"
+-                  + "\(dependenciesTag)/vda-\(imageVersion).qcow2")!
++                  + "\(dependenciesTag)/\(pinnedImage.file)")!
+     }
+
++    var downloadBytes: Int64 { manifest?.image.size ?? Self.pinnedImage.size }
++
+     nonisolated var versionStampPath: String {
+         // Named for this guest, not the old one. It used to be
+         // "husk-guest.version", which cleanUpPreviousGuest() deletes as Waydroid
+@@ -244,7 +252,7 @@ final class GuestImage: ObservableObject {
+             HuskLog.log("guest", "image differs: have "
+                       + "\(installedImageDigest?.prefix(12) ?? "nothing"), "
+                       + "release has \(m.image.sha256.prefix(12))")
+-            offer(.image(bytes: m.image.size + m.snapshot.size), release: m.image.sha256)
++            offer(.image(bytes: m.image.size + (Self.wantsSnapshot ? m.snapshot.size : 0)), release: m.image.sha256)
+             return
+         }
+         if Self.wantsSnapshot,
+@@ -295,7 +303,9 @@ final class GuestImage: ObservableObject {
 
      nonisolated var userdataPath: String { documents.appendingPathComponent("lineage-vdb.qcow2").path }
      nonisolated var varsPath: String { documents.appendingPathComponent("lineage-efi-vars.fd").path }
@@ -483,7 +512,50 @@ index 438afb5..40af5f9 100644
 
      private var task: URLSessionDownloadTask?
 
-@@ -350,7 +353,8 @@ final class GuestImage: ObservableObject {
+@@ -333,16 +343,34 @@ final class GuestImage: ObservableObject {
+             return (nil, "only \(size) bytes, expected at least "
+                         + "\(minimumPlausibleSize / (1024 * 1024)) MB\(hint)")
+         }
+-        guard let fh = FileHandle(forReadingAtPath: path),
+-              let head = try? fh.read(upToCount: 4), head.count == 4 else {
+-            return (nil, "could not read the file header")
++        do {
++            let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
++            defer { try? file.close() }
++            if let problem = Self.qcow2Problem(try file.read(upToCount: 104)) {
++                return (nil, problem)
++            }
++            return (size, nil)
++        } catch {
++            let reason = error as NSError
++            return (nil, "could not read the QCOW2 header: \(reason.localizedDescription) [\(reason.domain) \(reason.code)]")
++        }
++    }
++
++    nonisolated private static func qcow2Problem(_ header: Data?) -> String? {
++        guard let header, header.count >= 72 else { return "truncated QCOW2 header" }
++        guard Array(header.prefix(4)) == qcow2Magic else { return "invalid QCOW2 signature" }
++        let version = header[4..<8].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
++        guard version == 2 || (version == 3 && header.count == 104) else {
++            return "unsupported or truncated QCOW2 version \(version)"
+         }
+-        try? fh.close()
+-        guard Array(head) == qcow2Magic else {
+-            let hex = head.map { String(format: "%02x", $0) }.joined(separator: " ")
+-            return (nil, "not a qcow2 image (header was \(hex), expected 51 46 49 fb)")
++        guard header[8..<20].allSatisfy({ $0 == 0 }) else {
++            return "QCOW2 image references an external backing file"
+         }
+-        return (size, nil)
++        let clusterBits = header[20..<24].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
++        guard (9...21).contains(clusterBits), header[24..<32].contains(where: { $0 != 0 }) else {
++            return "invalid QCOW2 cluster or virtual disk size"
++        }
++        return nil
+     }
+
+     /// Every file the Android machine keeps: the system and userdata disks, the UEFI variables and firmware copy, the guest RAM
+@@ -350,7 +378,8 @@ final class GuestImage: ObservableObject {
      /// to run apps on the translation layer.
      nonisolated var androidFiles: [String] {
          let runner = QemuRunner.shared
@@ -493,7 +565,7 @@ index 438afb5..40af5f9 100644
                  snapshotStampPath, snapshotDigestPath, snapshotPinsPath, runner.guestRamPath, runner.snapshotSizePath,
                  runner.snapshotDisplayPath, runner.memoryStrategyPath]
      }
-@@ -440,17 +444,6 @@ final class GuestImage: ObservableObject {
+@@ -440,17 +469,6 @@ final class GuestImage: ObservableObject {
      func prepareFirmware() throws {
          cleanUpPreviousGuest()
          let fm = FileManager.default
@@ -511,7 +583,7 @@ index 438afb5..40af5f9 100644
          // The UEFI variable store records boot entries as PCI device paths. Adding
          // or removing a virtio device renumbers the bus, so entries written under a
          // previous device layout stop resolving -- and the firmware then falls
-@@ -481,7 +474,7 @@ final class GuestImage: ObservableObject {
+@@ -481,7 +499,7 @@ final class GuestImage: ObservableObject {
              }
              try? fm.removeItem(atPath: varsPath)
              try fm.copyItem(atPath: seed, toPath: varsPath)
@@ -520,11 +592,12 @@ index 438afb5..40af5f9 100644
          }
 
          // Userdata. Empty on arrival -- 16 GiB virtual, 192 KB on disk -- and
-@@ -534,6 +527,49 @@ final class GuestImage: ObservableObject {
+@@ -534,20 +552,78 @@ final class GuestImage: ObservableObject {
          }
      }
 
 +    func prepareForAndroidBoot() throws {
++        try verifyContainerAccess()
 +        try prepareFirmware()
 +        for (path, writable, qcow2) in [
 +            (firmwarePath, false, false), (varsPath, true, true),
@@ -534,16 +607,15 @@ index 438afb5..40af5f9 100644
 +                let url = URL(fileURLWithPath: path)
 +                let file = writable ? try FileHandle(forUpdating: url) : try FileHandle(forReadingFrom: url)
 +                defer { try? file.close() }
-+                let header = try file.read(upToCount: 4)
-+                if path == firmwarePath {
++                if qcow2 {
++                    if let problem = Self.qcow2Problem(try file.read(upToCount: 104)) {
++                        throw BridgeError.io(problem)
++                    }
++                } else {
 +                    let size = try file.seekToEnd()
 +                    guard size == 64 * 1024 * 1024 else {
 +                        throw BridgeError.io("Expected a 64 MiB UEFI firmware volume, found \(size) bytes")
 +                    }
-+                }
-+                guard let header, header.count == 4,
-+                      !qcow2 || Array(header) == Self.qcow2Magic else {
-+                    throw BridgeError.io(qcow2 ? "Invalid QCOW2 header" : "Firmware is empty or truncated")
 +                }
 +            } catch {
 +                let nsError = error as NSError
@@ -551,12 +623,15 @@ index 438afb5..40af5f9 100644
 +                    + "\(nsError.localizedDescription) [\(nsError.domain) \(nsError.code)]")
 +            }
 +        }
++    }
 +
++    func verifyContainerAccess() throws {
 +        let share = HuskBridgeFS.shared.shareRoot
-+        try FileManager.default.createDirectory(at: share, withIntermediateDirectories: true)
-+        for directory in [documents, FileManager.default.temporaryDirectory, share] {
++        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
++        for directory in [documents, FileManager.default.temporaryDirectory, caches, share] {
 +            let probe = directory.appendingPathComponent("kfn-boot-\(UUID().uuidString)")
 +            do {
++                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 +                try Data([0]).write(to: probe, options: .withoutOverwriting)
 +                try FileManager.default.removeItem(at: probe)
 +            } catch {
@@ -569,56 +644,208 @@ index 438afb5..40af5f9 100644
 +
      func download() {
          if case .downloading = state { return }
-         state = .downloading(progress: 0, received: 0, total: 0)
-@@ -841,13 +877,13 @@ final class GuestImage: ObservableObject {
-         // the release says what the bytes should hash to, insist on it -- a
-         // truncated image otherwise installs cleanly and fails much later,
-         // inside QEMU, as something that looks nothing like a bad download.
+-        state = .downloading(progress: 0, received: 0, total: 0)
+-        HuskLog.log("guest", "downloading guest image from \(Self.imageURL.absoluteString)")
++        if case .installing = state { return }
++        do {
++            try verifyContainerAccess()
++        } catch {
++            let reason = error as NSError
++            failed("\(reason.localizedDescription) [\(reason.domain) \(reason.code)]")
++            return
++        }
++
++        let expected = manifest?.image ?? Self.pinnedImage
++        let url = manifest?.imageURL ?? Self.imageURL
++        state = .downloading(progress: 0, received: 0, total: expected.size)
++        HuskLog.log("guest", "downloading \(expected.size) bytes from \(url.absoluteString)")
+
+-        let delegate = DownloadDelegate(owner: self)
++        let delegate = DownloadDelegate(owner: self, expected: expected)
+         let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+-        // The manifest names the file, so publishing a new image needs no new
+-        // app build. The constant is only the fallback for a first run that
+-        // could not reach the release.
+-        task = session.downloadTask(with: manifest?.imageURL ?? Self.imageURL)
++        task = session.downloadTask(with: url)
+         task?.resume()
+     }
+
++    fileprivate func isCurrentDownload(_ download: URLSessionTask) -> Bool {
++        task === download
++    }
++
+     /// Fetch the pre-booted machine on demand, reporting progress like any other
+     /// download.
+     ///
+@@ -723,7 +799,12 @@ final class GuestImage: ObservableObject {
+     private func removeStaleDownloads() {
+         guard fetcher == nil, task == nil else { return }
+         let tmp = FileManager.default.temporaryDirectory
+-        for name in ["husk-snapshot-download.gz", "husk-guest-download.qcow2"] {
++        let names = (try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? []
++        let oldDownloads = names.filter {
++            $0 == "husk-snapshot-download.gz" || $0 == "husk-guest-download.qcow2"
++                || ($0.hasPrefix("husk-guest-download-") && $0.hasSuffix(".qcow2"))
++        }
++        for name in oldDownloads {
+             let path = tmp.appendingPathComponent(name).path
+             guard let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber else { continue }
+             try? FileManager.default.removeItem(atPath: path)
+@@ -834,20 +915,13 @@ final class GuestImage: ObservableObject {
+         HuskLog.log("guest", "download cancelled")
+     }
+
+-    fileprivate func finished(tempURL: URL, digest: String?) {
++    fileprivate func finished(tempURL: URL, digest: String?, expected: GuestManifest.Image) {
++        task = nil
+         state = .installing
+         HuskLog.log("guest", "download complete; installing")
+-        // A download that arrived is not a download that arrived intact. When
+-        // the release says what the bytes should hash to, insist on it -- a
+-        // truncated image otherwise installs cleanly and fails much later,
+-        // inside QEMU, as something that looks nothing like a bad download.
 -        if let want = manifest?.image.sha256, let got = digest, want != got {
-+        if let want = manifest?.image.sha256, digest != want {
-             let bytes = (try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? Int64) ?? -1
+-            let bytes = (try? FileManager.default.attributesOfItem(atPath: tempURL.path)[.size] as? Int64) ?? -1
++        guard digest == expected.sha256 else {
              try? FileManager.default.removeItem(at: tempURL)
 -            HuskLog.log("guest", "image rejected: sha256 \(got.prefix(12)) but the "
-+            HuskLog.log("guest", "image rejected: sha256 \(digest?.prefix(12) ?? "unavailable") but the "
-                                + "release says \(want.prefix(12)); \(bytes) bytes, "
-                                + "release has \(manifest?.image.size ?? -1)")
+-                               + "release says \(want.prefix(12)); \(bytes) bytes, "
+-                               + "release has \(manifest?.image.size ?? -1)")
 -            state = .failed("The downloaded image did not match the release. Tap to retry.")
-+            state = .failed("Image SHA-256 mismatch. Expected \(want), received \(digest ?? "no digest").")
++            failed("Image SHA-256 mismatch. Expected \(expected.sha256), received \(digest ?? "no digest").")
              return
          }
          // Validate BEFORE installing, so a bad download never becomes the thing
-@@ -956,7 +992,8 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+@@ -859,18 +933,19 @@ final class GuestImage: ObservableObject {
+             state = .failed("Download did not produce a disk image: \(why)")
+             return
+         }
+-        let size = check.size ?? 0
++        guard let size = check.size, size == expected.size else {
++            try? FileManager.default.removeItem(at: tempURL)
++            failed("Image size mismatch. Expected \(expected.size) bytes, received \(check.size ?? 0).")
++            return
++        }
+         do {
+                 let dest = URL(fileURLWithPath: diskPath)
+                 try? FileManager.default.removeItem(at: dest)
+                 // Moved, not copied: the image is over a gigabyte and the device
+                 // does not need two of them on disk at once.
+                 try FileManager.default.moveItem(at: tempURL, to: dest)
+-                try? Self.imageVersion.write(toFile: versionStampPath,
+-                                             atomically: true, encoding: .utf8)
+-                if let digest {
+-                    try? digest.write(toFile: imageDigestPath, atomically: true, encoding: .utf8)
+-                }
++                try expected.sha256.write(toFile: imageDigestPath, atomically: true, encoding: .utf8)
++                try Self.imageVersion.write(toFile: versionStampPath, atomically: true, encoding: .utf8)
+                 // A new system image usually invalidates the snapshot taken
+                 // against the old one -- but not always, and the manifest is
+                 // what knows. v11 differs from v10 only in a GRUB toggle read
+@@ -920,6 +995,7 @@ final class GuestImage: ObservableObject {
+     }
+
+     fileprivate func failed(_ message: String) {
++        task = nil
+         HuskLog.log("guest", "download FAILED: \(message)")
+         state = .failed(message)
+     }
+@@ -927,7 +1003,18 @@ final class GuestImage: ObservableObject {
+
+ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+     weak var owner: GuestImage?
+-    init(owner: GuestImage) { self.owner = owner }
++    private let expected: GuestManifest.Image
++
++    init(owner: GuestImage, expected: GuestManifest.Image) {
++        self.owner = owner
++        self.expected = expected
++    }
++
++    @MainActor
++    private func fail(_ message: String, task: URLSessionTask) {
++        guard let owner, owner.isCurrentDownload(task) else { return }
++        owner.failed(message)
++    }
+
+     func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask,
+                     didFinishDownloadingTo location: URL) {
+@@ -942,7 +1029,7 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+             let detail = body.isEmpty ? "" : " — server said: \(body.prefix(200))"
+             let url = downloadTask.originalRequest?.url?.absoluteString ?? "?"
+             Task { @MainActor in
+-                self.owner?.failed("HTTP \(http.statusCode) from \(url)\(detail)")
++                self.fail("HTTP \(http.statusCode) from \(url)\(detail)", task: downloadTask)
+             }
+             return
+         }
+@@ -950,13 +1037,14 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+         // The temp file is deleted when this returns, so move it somewhere stable
+         // before handing it over.
+         let stable = FileManager.default.temporaryDirectory
+-            .appendingPathComponent("husk-guest-download.qcow2")
+-        try? FileManager.default.removeItem(at: stable)
++            .appendingPathComponent("husk-guest-download-\(UUID().uuidString).qcow2")
+         do {
              try FileManager.default.moveItem(at: location, to: stable)
          } catch {
              Task { @MainActor in
 -                self.owner?.failed("could not stage download: \(error.localizedDescription)")
 +                let reason = error as NSError
-+                self.owner?.failed("Could not stage download: \(reason.localizedDescription) [\(reason.domain) \(reason.code)]")
++                self.fail("Could not stage download: \(reason.localizedDescription) [\(reason.domain) \(reason.code)]",
++                          task: downloadTask)
              }
              return
          }
-@@ -978,7 +1015,10 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+@@ -964,21 +1052,32 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+         // already off the main thread, and a gigabyte is not something to digest
+         // while the UI waits.
+         let digest = DigestWriter.ofFile(at: stable.path)
+-        Task { @MainActor in self.owner?.finished(tempURL: stable, digest: digest) }
++        Task { @MainActor in
++            guard let owner = self.owner, owner.isCurrentDownload(downloadTask) else {
++                try? FileManager.default.removeItem(at: stable)
++                return
++            }
++            owner.finished(tempURL: stable, digest: digest, expected: self.expected)
++        }
+     }
+
+     func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask,
+                     didWriteData bytesWritten: Int64,
+                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+         Task { @MainActor in
+-            self.owner?.progressed(received: totalBytesWritten,
+-                                   total: totalBytesExpectedToWrite)
++            guard let owner = self.owner, owner.isCurrentDownload(downloadTask) else { return }
++            owner.progressed(received: totalBytesWritten,
++                             total: totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : self.expected.size)
+         }
+     }
 
      func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
++        s.finishTasksAndInvalidate()
          if let error {
 -            Task { @MainActor in self.owner?.failed(error.localizedDescription) }
 +            let reason = error as NSError
 +            Task { @MainActor in
-+                self.owner?.failed("\(reason.localizedDescription) [\(reason.domain) \(reason.code)]")
++                self.fail("\(reason.localizedDescription) [\(reason.domain) \(reason.code)]", task: task)
 +            }
          }
      }
  }
 diff --git a/src/app/Husk/HuskBridgeFS.swift b/src/app/Husk/HuskBridgeFS.swift
-index 348b4e9..82c3d53 100644
+index 348b4e9..4f379d3 100644
 --- a/src/app/Husk/HuskBridgeFS.swift
 +++ b/src/app/Husk/HuskBridgeFS.swift
-@@ -905,6 +905,44 @@ final class AndroidHost: ObservableObject {
+@@ -905,6 +905,56 @@ final class AndroidHost: ObservableObject {
      private var guestListedPackages = false
 
      /// Poll until the guest's shell answers and Android reports it has booted.
 +    @Published var kfnHomeStarted = false
 +    @Published var kfnHome = "Waiting for Android Home"
++    @Published var kfnResolution = "Resolution applies after boot"
 +    @Published var kfnDensity = "DPI applies after boot"
 +    @Published var kfnUIError: String?
 +    @Published var kfnBridgeError: String?
@@ -626,12 +853,23 @@ index 348b4e9..82c3d53 100644
 +
 +    nonisolated private func prepareKFNHome() async {
 +        do {
++            let size = try KFNGuestDisplay.applyResolution()
++            await MainActor.run { self.kfnResolution = "\(size) confirmed by Android" }
++        } catch {
++            await MainActor.run {
++                self.kfnResolution = "Resolution override failed"
++                self.kfnUIError = error.localizedDescription
++            }
++        }
++
++        do {
 +            let dpi = try KFNGuestDisplay.applyDensity()
 +            await MainActor.run { self.kfnDensity = "\(dpi) DPI confirmed by Android" }
 +        } catch {
 +            await MainActor.run {
 +                self.kfnDensity = "DPI override failed"
-+                self.kfnUIError = error.localizedDescription
++                self.kfnUIError = [self.kfnUIError, error.localizedDescription]
++                    .compactMap { $0 }.joined(separator: "\n")
 +            }
 +        }
 +
@@ -658,7 +896,7 @@ index 348b4e9..82c3d53 100644
      func waitForReady() {
          guard !polling, !isReady else { return }
          polling = true
-@@ -924,9 +962,19 @@ final class AndroidHost: ObservableObject {
+@@ -924,9 +974,19 @@ final class AndroidHost: ObservableObject {
                          HuskLog.log("bridge", "guest shell: "
                                    + who.trimmingCharacters(in: .whitespacesAndNewlines))
                      }
@@ -680,7 +918,7 @@ index 348b4e9..82c3d53 100644
                          await MainActor.run {
                              self?.isReady = true
                              self?.status = "Android is ready"
-@@ -937,16 +985,19 @@ final class AndroidHost: ObservableObject {
+@@ -937,16 +997,19 @@ final class AndroidHost: ObservableObject {
                          // connections worked for the first hundred seconds of
                          // the last session and not afterwards, so the moment the
                          // guest first answers is the moment to claim one.
@@ -848,7 +1086,7 @@ index 6458f39..a70734c 100644
 
      private var androidDetail: String {
 diff --git a/src/app/Husk/ItemPages.swift b/src/app/Husk/ItemPages.swift
-index 5f370fd..59d5f25 100644
+index 5f370fd..72ebb44 100644
 --- a/src/app/Husk/ItemPages.swift
 +++ b/src/app/Husk/ItemPages.swift
 @@ -697,6 +697,9 @@ struct AndroidSystemPage: View {
@@ -870,6 +1108,15 @@ index 5f370fd..59d5f25 100644
              return runner.setupMessage ?? (runner.bootProgress > 0 ? "Starting · \(runner.bootProgress)%" : "Starting…")
          }
          switch guest.state {
+@@ -734,7 +737,7 @@ struct AndroidSystemPage: View {
+     private var note: String? {
+         guard !running else { return nil }
+         switch guest.state {
+-        case .missing: return "Husk's Android runtime is about 760 MB. Android itself follows once it is installed."
++        case .missing: return "The Android system image download is \(bytes(guest.downloadBytes))."
+         case .failed(let message): return message
+         default: return nil
+         }
 diff --git a/src/app/Husk/JITBootstrap.swift b/src/app/Husk/JITBootstrap.swift
 index 07822c8..a4b9c72 100644
 --- a/src/app/Husk/JITBootstrap.swift
@@ -885,10 +1132,10 @@ index 07822c8..a4b9c72 100644
      }
 diff --git a/src/app/Husk/KFNAndroidSettings.swift b/src/app/Husk/KFNAndroidSettings.swift
 new file mode 100644
-index 0000000..4a02d9d
+index 0000000..89730ae
 --- /dev/null
 +++ b/src/app/Husk/KFNAndroidSettings.swift
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,161 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +import SwiftUI
 +
@@ -914,22 +1161,45 @@ index 0000000..4a02d9d
 +
 +    static let constrainedMemory = ProcessInfo.processInfo.physicalMemory < 3328 * 1024 * 1024
 +
++    static func applyResolution() throws -> String {
++        let panel = QemuRunner.bootGuestRes
++        let requested = "\(panel.w)x\(panel.h)"
++        try apply(requested, field: "size")
++        return requested
++    }
++
 +    static func applyDensity() throws -> Int {
 +        let requested = density
-+        let result = try GuestBridge.shared.run("wm density \(requested)", timeout: 20)
-+        guard result.status == 0 else {
-+            throw BridgeError.io("wm density exited \(result.status): \(result.out)")
-+        }
-+        let report = try GuestBridge.shared.run("wm density", timeout: 20)
-+        let lines = report.out.split(separator: "\n").map {
-+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-+        }
-+        let effective = lines.first { $0.hasPrefix("Override density:") }
-+            ?? lines.first { $0.hasPrefix("Physical density:") }
-+        guard report.status == 0, effective?.split(separator: " ").last.map({ String($0) }) == String(requested) else {
-+            throw BridgeError.io("Android did not confirm \(requested) DPI: \(report.out)")
-+        }
++        try apply(String(requested), field: "density")
 +        return requested
++    }
++
++    /// Android's window manager owns the logical size and density. Avoid a
++    /// modeset when its effective value already matches the requested value.
++    private static func apply(_ requested: String, field: String) throws {
++        let command = "wm \(field)"
++        func value() throws -> String? {
++            let report = try GuestBridge.shared.run(command, timeout: 20)
++            guard report.status == 0 else {
++                throw BridgeError.io("\(command) exited \(report.status): \(report.out)")
++            }
++            let lines = report.out.split(separator: "\n").map {
++                $0.trimmingCharacters(in: .whitespacesAndNewlines)
++            }
++            let effective = lines.first { $0.hasPrefix("Override \(field):") }
++                ?? lines.first { $0.hasPrefix("Physical \(field):") }
++            return effective?.split(separator: " ").last.map { String($0) }
++        }
++
++        guard try value() != requested else { return }
++        let result = try GuestBridge.shared.run("\(command) \(requested)", timeout: 20)
++        guard result.status == 0 else {
++            throw BridgeError.io("\(command) exited \(result.status): \(result.out)")
++        }
++        let confirmed = try value()
++        guard confirmed == requested else {
++            throw BridgeError.io("Android \(field) reported \(confirmed ?? "unknown"), expected \(requested).")
++        }
 +    }
 +}
 +
@@ -939,6 +1209,7 @@ index 0000000..4a02d9d
 +    @ObservedObject private var host = AndroidHost.shared
 +    @ObservedObject private var jit = JITCoordinator.shared
 +    @State private var showLogs = false
++    @State private var containerStatus = "Checking…"
 +    @State private var now = Date()
 +
 +    private var imageStatus: String {
@@ -977,6 +1248,7 @@ index 0000000..4a02d9d
 +        HuskForm {
 +            Section("Android guest") {
 +                detail("Image", imageStatus)
++                detail("Sandbox container", containerStatus)
 +                detail("JIT", jitStatus)
 +                detail("QEMU initialization", runner.kfnStage)
 +                detail("Guest boot", host.kfnBootComplete ? "sys.boot_completed = 1" :
@@ -987,7 +1259,8 @@ index 0000000..4a02d9d
 +                } else {
 +                    detail("Software framebuffer", runner.kfnFrameStatus)
 +                }
-+                detail("Guest display", host.kfnDensity)
++                detail("Guest resolution", host.kfnResolution)
++                detail("Guest density", host.kfnDensity)
 +                if let error = host.kfnBridgeError, !host.isReady {
 +                    detail("Last bridge result", error)
 +                }
@@ -997,12 +1270,24 @@ index 0000000..4a02d9d
 +                }
 +            }
 +            Section {
++                Button("Recheck sandbox container", action: checkContainer)
 +                Button("View and share logs") { showLogs = true }
 +            }
 +        }
 +        .navigationTitle("Android Diagnostics")
++        .task { checkContainer() }
 +        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { now = $0 }
 +        .sheet(isPresented: $showLogs) { LogView() }
++    }
++
++    private func checkContainer() {
++        do {
++            try guest.verifyContainerAccess()
++            containerStatus = "Documents, Caches, and temporary storage are writable"
++        } catch {
++            let reason = error as NSError
++            containerStatus = "\(reason.localizedDescription) [\(reason.domain) \(reason.code)]"
++        }
 +    }
 +
 +    private func detail(_ title: String, _ value: String) -> some View {
@@ -1013,10 +1298,10 @@ index 0000000..4a02d9d
 +    }
 +}
 diff --git a/src/app/Husk/QemuRunner.swift b/src/app/Husk/QemuRunner.swift
-index 98bcd0f..84b8e3d 100644
+index 98bcd0f..c9a1188 100644
 --- a/src/app/Husk/QemuRunner.swift
 +++ b/src/app/Husk/QemuRunner.swift
-@@ -11,6 +11,17 @@ import os
+@@ -11,6 +11,24 @@ import os
  /// until the guest shuts down, so this thread belongs to QEMU for the session.
  final class QemuRunner: ObservableObject {
      static let shared = QemuRunner()
@@ -1024,17 +1309,24 @@ index 98bcd0f..84b8e3d 100644
 +    @Published var kfnFailure: String?
 +    @Published var kfnDisplayFailure: String?
 +    @Published var kfnFrameStatus = "Waiting for a displayed frame"
-+    let kfnPreviousStage = UserDefaults.standard.string(forKey: "kfn.android.lastStage")
++    private static let kfnStageURL = FileManager.default.urls(for: .documentDirectory,
++                                                             in: .userDomainMask)[0]
++        .appendingPathComponent("kfn-android-last-stage.txt")
++    let kfnPreviousStage = try? String(contentsOf: QemuRunner.kfnStageURL, encoding: .utf8)
 +
 +    private func recordKFNStage(_ stage: String) {
-+        UserDefaults.standard.set(stage, forKey: "kfn.android.lastStage")
++        do {
++            try stage.write(to: Self.kfnStageURL, atomically: true, encoding: .utf8)
++        } catch {
++            HuskLog.log("qemu", "Could not save boot stage: \(error.localizedDescription)")
++        }
 +        DispatchQueue.main.async { self.kfnStage = stage }
 +    }
 +
      private var thread: Thread?
      private(set) var isRunning = false
 
-@@ -190,7 +201,7 @@ final class QemuRunner: ObservableObject {
+@@ -190,7 +208,7 @@ final class QemuRunner: ObservableObject {
          (glProven ? "gl" : "sw")
              + (soundEnabled ? "+snd" : "")
              + (landscapeGuest ? "+land" : "")
@@ -1043,7 +1335,7 @@ index 98bcd0f..84b8e3d 100644
      }
 
      /// Whether Husk saves the machine on its own once Android settles.
-@@ -201,7 +212,7 @@ final class QemuRunner: ObservableObject {
+@@ -201,7 +219,7 @@ final class QemuRunner: ObservableObject {
      /// until today could take the whole app down with it. The manual button in
      /// the library is unaffected either way.
      nonisolated static var autoSaveEnabled: Bool {
@@ -1052,7 +1344,7 @@ index 98bcd0f..84b8e3d 100644
      }
 
      nonisolated(unsafe) static var qemuReady = false
-@@ -697,7 +708,8 @@ final class QemuRunner: ObservableObject {
+@@ -697,7 +715,8 @@ final class QemuRunner: ObservableObject {
          // machine. Folding the display choice into the strategy means the first
          // launch after GL starts working boots cold once, then re-snapshots,
          // rather than failing to restore.
@@ -1062,7 +1354,7 @@ index 98bcd0f..84b8e3d 100644
              ? "shipped-snapshot-v10"
              : "file-backed-lineage-v2-" + QemuRunner.machineStamp
      }
-@@ -710,6 +722,7 @@ final class QemuRunner: ObservableObject {
+@@ -710,6 +729,7 @@ final class QemuRunner: ObservableObject {
      /// user the app. Evaluated once and cached, because the answer is used both
      /// to size the guest and to build the command line, and they must agree.
      private lazy var ramFileReady: Bool = {
@@ -1070,7 +1362,7 @@ index 98bcd0f..84b8e3d 100644
          let needBytes = Int64(6144 + 768) * 1024 * 1024
          let dir = (guestRamPath as NSString).deletingLastPathComponent
 
-@@ -816,19 +829,9 @@ final class QemuRunner: ObservableObject {
+@@ -816,19 +836,9 @@ final class QemuRunner: ObservableObject {
          return nil
      }
 
@@ -1092,7 +1384,7 @@ index 98bcd0f..84b8e3d 100644
          QemuRunner.lastGuestRes = r
          return r
      }
-@@ -850,16 +853,7 @@ final class QemuRunner: ObservableObject {
+@@ -850,16 +860,7 @@ final class QemuRunner: ObservableObject {
          UserDefaults.standard.bool(forKey: "husk.landscapeGuest")
      }
 
@@ -1110,7 +1402,7 @@ index 98bcd0f..84b8e3d 100644
      nonisolated static var customResolution: (w: Int, h: Int)? {
          let d = UserDefaults.standard
          guard d.bool(forKey: "husk.customRes") else { return nil }
-@@ -879,32 +873,11 @@ final class QemuRunner: ObservableObject {
+@@ -879,32 +880,11 @@ final class QemuRunner: ObservableObject {
          return (Int((Double(w) / 8).rounded()) * 8, Int((Double(h) / 8).rounded()) * 8)
      }
 
@@ -1148,7 +1440,7 @@ index 98bcd0f..84b8e3d 100644
      }
 
      private var machineCpu: String {
-@@ -917,6 +890,14 @@ final class QemuRunner: ObservableObject {
+@@ -917,6 +897,14 @@ final class QemuRunner: ObservableObject {
      }
 
      private func guestMemoryMiB() -> Int {
@@ -1163,7 +1455,7 @@ index 98bcd0f..84b8e3d 100644
          // Same reasoning as the resolution: the shipped snapshot was saved with
          // exactly this much RAM, and QEMU rejects a restore that differs by a
          // byte. No probing, no stepping down -- this number or nothing.
-@@ -1100,7 +1081,7 @@ final class QemuRunner: ObservableObject {
+@@ -1100,7 +1088,7 @@ final class QemuRunner: ObservableObject {
              "-cpu", machineCpu,
              "-smp", "\(machineSmp)",
              "-m", "\(memMiB)",
@@ -1172,7 +1464,7 @@ index 98bcd0f..84b8e3d 100644
 
              // The balloon was written earlier and never put on the machine, so
              // nothing could ever reclaim guest memory. With it present the guest
-@@ -1243,8 +1224,8 @@ final class QemuRunner: ObservableObject {
+@@ -1243,8 +1231,8 @@ final class QemuRunner: ObservableObject {
          // 9p exports a directory that must already exist when QEMU starts.
          HuskBridgeFS.shared.prepare()
          HuskLog.log("qemu", "spawning QEMU thread (stack 16 MiB)")
@@ -1182,7 +1474,7 @@ index 98bcd0f..84b8e3d 100644
      }
 
      /// Set once the GL stack has been shown to work on this device. Persisted,
-@@ -1283,7 +1264,7 @@ final class QemuRunner: ObservableObject {
+@@ -1283,7 +1271,7 @@ final class QemuRunner: ObservableObject {
          // was missing was not a reason to allow it but a way to tell the two
          // kinds of snapshot apart, which snapshotDisplay now does -- a machine
          // saved in the wrong display mode is cold-booted instead of restored.
@@ -1191,7 +1483,7 @@ index 98bcd0f..84b8e3d 100644
          return UserDefaults.standard.bool(forKey: "husk.glProven")
      }
 
-@@ -1344,7 +1325,8 @@ final class QemuRunner: ObservableObject {
+@@ -1344,7 +1332,8 @@ final class QemuRunner: ObservableObject {
      }
 
      private func run() {
@@ -1201,7 +1493,7 @@ index 98bcd0f..84b8e3d 100644
          let args = (profile == .phase0Alpine) ? phase0Arguments() : phase1Arguments()
          HuskLog.log("qemu", "profile: \(profile.rawValue)")
          HuskLog.log("qemu", "DISPLAY MODE: "
-@@ -1409,11 +1391,13 @@ final class QemuRunner: ObservableObject {
+@@ -1409,11 +1398,13 @@ final class QemuRunner: ObservableObject {
          // in saveState().
          if QemuRunner.glProven { setenv("HUSK_VIRGL_SNAPSHOT", "1", 1) }
 
@@ -1215,7 +1507,7 @@ index 98bcd0f..84b8e3d 100644
          // Nothing in QEMU may be called before this point -- its locks do not
          // exist yet, and bql_lock() on an uninitialised mutex aborts the
          // process. husk_display_gl_early() says so in its own comment and I
-@@ -1477,12 +1461,18 @@ final class QemuRunner: ObservableObject {
+@@ -1477,12 +1468,18 @@ final class QemuRunner: ObservableObject {
          // the new renderer never created, and nothing is ever drawn again.
          let wantDisplay = QemuRunner.machineStamp
          let haveDisplay = QemuRunner.shared.snapshotDisplay ?? "sw"
@@ -1236,7 +1528,7 @@ index 98bcd0f..84b8e3d 100644
          HuskLog.log("qemu", restored
              ? "restored a saved machine -- Android is already booted"
              : "no saved machine; booting Android from cold")
-@@ -1530,6 +1520,7 @@ final class QemuRunner: ObservableObject {
+@@ -1530,6 +1527,7 @@ final class QemuRunner: ObservableObject {
 
          startMemoryWatch()
 
@@ -1244,7 +1536,7 @@ index 98bcd0f..84b8e3d 100644
          HuskLog.log("qemu", "entering qemu_main_loop() -- this does not return until shutdown")
          qemu_main_loop()
 
-@@ -1537,7 +1528,12 @@ final class QemuRunner: ObservableObject {
+@@ -1537,7 +1535,12 @@ final class QemuRunner: ObservableObject {
          HuskLog.logFootprint("after-main-loop")
          qemu_cleanup()
          HuskLog.log("qemu", "qemu_cleanup() done")
@@ -1258,7 +1550,7 @@ index 98bcd0f..84b8e3d 100644
      }
 
      /// Sample memory every few seconds for the whole session.
-@@ -1761,6 +1757,10 @@ final class QemuRunner: ObservableObject {
+@@ -1761,6 +1764,10 @@ final class QemuRunner: ObservableObject {
                      if line.isEmpty { continue }
 
                      HuskLog.log("guest", line)
@@ -1317,10 +1609,19 @@ index e0fcd7c..158f2fb 100644
                      UserDefaults.standard.set(v, forKey: "husk.landscapeGuest")
                      HuskLog.log("ui", v ? "guest panel will be landscape"
 diff --git a/src/app/project.yml b/src/app/project.yml
-index 6f02bdc..3ab50bf 100644
+index 6f02bdc..aad3818 100644
 --- a/src/app/project.yml
 +++ b/src/app/project.yml
-@@ -117,154 +117,13 @@ targets:
+@@ -34,6 +34,8 @@ targets:
+       - path: Husk
+         excludes:
+           - "Resources/**"
++          # The verified release bundle supplies the unchanged default.metallib.
++          - "Shaders.metal"
+       # NOT `type: folder`: a folder reference copies the directory itself into the
+       # bundle, and Bundle.path(forResource:ofType:) does not search subdirectories,
+       # so the script would be present but unfindable at runtime.
+@@ -117,154 +119,13 @@ targets:
            - "Security"
            # On-device pairing for Built-in StikJIT, built by scripts/build_rppairing_ios.sh.
            - "-lhusk_rppairing"

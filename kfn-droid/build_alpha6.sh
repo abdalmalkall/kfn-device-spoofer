@@ -22,7 +22,7 @@ git -C "$husk" apply "$kfn_dir/husk-3.4-alpha6.patch"
 
 # Use the same signed release's libraries as the final packages. The host
 # embeds the translation-layer C source, which Xcode compiles as part of Husk.
-python3 - "$ipa" "$husk" "$kfn_dir" <<'PY'
+python3 -B - "$ipa" "$husk" "$kfn_dir" <<'PY'
 import shutil
 import sys
 import zipfile
@@ -63,7 +63,9 @@ cp "$app/Husk" "$output/Husk-alpha6"
 source_dir="$output/corresponding-source"
 mkdir -p "$source_dir/Husk" "$source_dir/kfn-droid"
 git -C "$husk" archive HEAD | tar -x -C "$source_dir/Husk"
-(cd "$source_dir/Husk" && git apply "$kfn_dir/husk-3.4-alpha6.patch")
+(cd "$source_dir/Husk" && GIT_CEILING_DIRECTORIES="$source_dir" \
+    git apply "$kfn_dir/husk-3.4-alpha6.patch")
+test -f "$source_dir/Husk/src/app/Husk/KFNAndroidSettings.swift"
 cp "$kfn_dir"/{build_alpha6.sh,package_rootless.py,husk-3.4-alpha6.patch,COPYRIGHT.md,README.md} \
     "$source_dir/kfn-droid/"
 printf '%s\n' "$revision" > "$source_dir/Husk/UPSTREAM_COMMIT"
