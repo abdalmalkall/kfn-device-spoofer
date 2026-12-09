@@ -137,7 +137,7 @@ exit 0
 
 def emit(stage, output, package):
     deb = output / f"{package}_{VERSION}_{ARCH}.deb"
-    run("dpkg-deb", "-Zgzip", "--build", str(stage), str(deb))
+    run("dpkg-deb", "--root-owner-group", "-Zgzip", "--build", str(stage), str(deb))
     size = deb.stat().st_size
     print(f"{deb.name}: {size} bytes")
     if size > MAX_SIZE:
