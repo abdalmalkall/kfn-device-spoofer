@@ -11,11 +11,25 @@ from pathlib import Path
 from unittest.mock import patch
 
 from package_rootless import (
-    APP_ID, APP_NAME, APP_PATH, audit_macho, branding, ipa_relative_path, verify_packages,
+    APP_ID, APP_NAME, APP_PATH, CONTAINER_REQUIRED, audit_macho, branding, ipa_relative_path,
+    rootless_entitlements, verify_packages,
 )
 
 
 class PackageTests(unittest.TestCase):
+    def test_rootless_profile_requires_the_apps_own_sandbox_container(self):
+        upstream = {
+            "get-task-allow": True,
+            "dynamic-codesigning": True,
+            "com.apple.developer.kernel.increased-memory-limit": True,
+            "com.apple.developer.kernel.extended-virtual-addressing": True,
+        }
+        profile = rootless_entitlements(upstream)
+        self.assertEqual(profile, {**upstream, CONTAINER_REQUIRED: APP_ID})
+        self.assertNotIn(CONTAINER_REQUIRED, upstream)
+        self.assertNotIn("com.apple.private.security.no-container", profile)
+        self.assertNotIn("com.apple.private.security.no-sandbox", profile)
+
     @unittest.skipUnless(shutil.which("dpkg-deb"), "requires dpkg-deb")
     def test_root_owned_deb_makes_private_ipa_members_readable(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -125,6 +139,8 @@ class PackageTests(unittest.TestCase):
                 }],
                 "BGTaskSchedulerPermittedIdentifiers": ["com.husk.app.pairing.*"],
                 "CFBundleDocumentTypes": [{"LSItemContentTypes": ["com.android.package-archive"]}],
+                "LSSupportsOpeningDocumentsInPlace": True,
+                "UIFileSharingEnabled": True,
                 "MinimumOSVersion": "15.5",
             }))
             localized = app / "ja.lproj" / "InfoPlist.strings"
@@ -146,6 +162,8 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(data["CFBundleURLTypes"][0]["CFBundleURLSchemes"], ["husk"])
             self.assertEqual(data["BGTaskSchedulerPermittedIdentifiers"], [APP_ID + ".pairing.*"])
             self.assertEqual(data["CFBundleDocumentTypes"][0]["LSItemContentTypes"], ["com.android.package-archive"])
+            self.assertIs(data["LSSupportsOpeningDocumentsInPlace"], True)
+            self.assertIs(data["UIFileSharingEnabled"], True)
             self.assertEqual(data["MinimumOSVersion"], "15.5")
             self.assertEqual(plistlib.loads(localized.read_bytes()), {
                 "CFBundleDisplayName": APP_NAME, "CFBundleName": APP_NAME, "Android App": "アプリ",
