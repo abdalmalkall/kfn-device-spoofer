@@ -73,8 +73,9 @@ jobs:
             test "$size" -lt 95000000
             dpkg-deb --contents "$file" > /dev/null
           done
-          dpkg-deb -c docs/debs/com.kfn.droid_*.deb | grep -q '/var/jb/Applications/KFNDroid.app/Info.plist'
-          dpkg-deb -c docs/debs/com.kfn.droid_*.deb | grep -q '/var/jb/Applications/KFNDroid.app/Husk'
+          dpkg-deb -c docs/debs/com.kfn.droid_*.deb > /tmp/kfn-droid-package-files.txt
+          grep -q '/var/jb/Applications/KFNDroid.app/Info.plist' /tmp/kfn-droid-package-files.txt
+          grep -q '/var/jb/Applications/KFNDroid.app/Husk' /tmp/kfn-droid-package-files.txt
           echo "KFN Droid Debian packages validated."
 
       - name: Regenerate shared KFN Sileo APT indexes
