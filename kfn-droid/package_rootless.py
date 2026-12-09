@@ -8,6 +8,7 @@ Requires macOS codesign, dpkg-deb and the original upstream license.
 import argparse
 import hashlib
 import plistlib
+import re
 import shutil
 import stat
 import subprocess
@@ -17,13 +18,18 @@ from pathlib import Path, PurePosixPath
 
 APP_ID = "com.kfn.droid"
 APP_NAME = "KFN Droid"
-VERSION = "0.1.0~alpha2"
+VERSION = "0.1.0~alpha4"
 ARCH = "iphoneos-arm64"
 APP_PATH = "var/jb/Applications/KFNDroid.app"
 HUSK_34_SHA256 = "3907f099d91411c24d703d825276102d2ba213c628cd6701fb977c25fe398fab"
 MAX_SIZE = 95000000
 # Conservative per-group budget based on the IPA's existing compressed sizes.
 BUDGET = 48000000
+IPHONE_X_IOS = (16, 7, 16)
+MACHO_MAGIC = {bytes.fromhex(magic) for magic in (
+    "feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca",
+    "cafebabf", "bfbafeca",
+)}
 
 
 def run(*args):
@@ -61,10 +67,140 @@ def sign_app(app, entitlements):
         "--entitlements", str(entitlements), str(app))
 
 
-def verify_packages(packages, destination, entitlements):
+def bundle_executables(app):
+    for bundle in [app, *sorted((app / "PlugIns").glob("*.appex"))]:
+        info = plistlib.loads((bundle / "Info.plist").read_bytes())
+        name = info["CFBundleExecutable"]
+        if not name or name != Path(name).name or name in (".", ".."):
+            raise SystemExit(f"Invalid executable name in {bundle}")
+        executable = bundle / name
+        if not executable.is_file():
+            raise SystemExit(f"Missing executable: {executable}")
+        yield executable, info
+
+
+def normalize_permissions(app):
+    executables = {path for path, _ in bundle_executables(app)}
+    for path in [app, *app.rglob("*")]:
+        executable = path.is_dir() or path in executables or path.stat().st_mode & 0o111
+        path.chmod(0o755 if executable else 0o644)
+
+
+def verify_permissions(app):
+    for path in [app, *app.rglob("*")]:
+        required = 0o005 if path.is_dir() else 0o004
+        if path.stat().st_mode & required != required:
+            raise SystemExit(f"Unreadable app payload for mobile user: {path.relative_to(app)}")
+    for executable, _ in bundle_executables(app):
+        if not executable.stat().st_mode & 0o001:
+            raise SystemExit(f"Missing execute permission for mobile user: {executable.relative_to(app)}")
+
+
+def macho_load_commands(output):
+    minimum = None
+    dependencies = []
+    rpaths = []
+    platform = None
+    for block in re.split(r"(?m)^Load command \d+\s*$", output)[1:]:
+        command = re.search(r"(?m)^\s*cmd (LC_\w+)", block).group(1)
+        if command == "LC_BUILD_VERSION":
+            platform = re.search(r"(?m)^\s*platform (\S+)", block).group(1).lower()
+            minimum = re.search(r"(?m)^\s*minos ([\d.]+)", block).group(1)
+        elif command == "LC_VERSION_MIN_IPHONEOS":
+            platform = "ios"
+            minimum = re.search(r"(?m)^\s*version ([\d.]+)", block).group(1)
+        elif command in ("LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB",
+                         "LC_REEXPORT_DYLIB", "LC_LOAD_UPWARD_DYLIB", "LC_LAZY_LOAD_DYLIB"):
+            name = re.search(r"(?m)^\s*name (.+) \(offset", block).group(1)
+            dependencies.append((name, command == "LC_LOAD_WEAK_DYLIB"))
+        elif command == "LC_RPATH":
+            rpaths.append(re.search(r"(?m)^\s*path (.+) \(offset", block).group(1))
+    if platform not in ("2", "ios") or minimum is None:
+        raise SystemExit("Expected an iOS arm64 Mach-O with a deployment target")
+    return os_version(minimum), dependencies, rpaths
+
+
+def os_version(value):
+    return tuple(int(part) for part in (value.split(".") + ["0", "0"])[:3])
+
+
+def audit_macho(app, otool=("otool",)):
+    images = {}
+    for path in sorted(app.rglob("*")):
+        if not path.is_file() or path.suffix == ".class":
+            continue
+        with path.open("rb") as source:
+            if source.read(4) not in MACHO_MAGIC:
+                continue
+        output = subprocess.check_output([*otool, "-arch", "arm64", "-l", str(path)], text=True)
+        images[path] = macho_load_commands(output)
+        minimum, dependencies, _ = images[path]
+        local = [name for name, weak in dependencies if not weak and name.startswith("@")]
+        mode = stat.S_IMODE(path.stat().st_mode)
+        print(f"{path.relative_to(app)}: mode {mode:04o}; arm64 iOS "
+              f"{'.'.join(map(str, minimum))}; local loads {local}")
+
+    def expand(value, executable, loader):
+        for token, directory in (("@executable_path/", executable.parent),
+                                 ("@loader_path/", loader.parent)):
+            if value.startswith(token):
+                return (directory / value[len(token):]).resolve()
+        if value.startswith("/"):
+            return Path(value)
+        raise SystemExit(f"Unsupported dyld path: {value}")
+
+    def visit(image, executable, target, inherited, ancestors):
+        if image in ancestors:
+            return
+        if image not in images:
+            raise SystemExit(f"Missing arm64 iOS Mach-O: {image}")
+        minimum, dependencies, rpaths = images[image]
+        if minimum > target:
+            raise SystemExit(f"{image.relative_to(app)} exceeds the deployment target of {executable.name}")
+        search = [expand(rpath, executable, image) for rpath in rpaths] + inherited
+        for name, weak in dependencies:
+            if name.startswith("@rpath/"):
+                candidates = [(p / name[len("@rpath/"):]).resolve() for p in search]
+            else:
+                candidates = [expand(name, executable, image)]
+            for candidate in candidates:
+                # Absolute system names are resolved by the device shared cache.
+                if name.startswith(("/usr/lib/", "/System/Library/")):
+                    break
+                if candidate.is_file() and candidate.is_relative_to(app):
+                    visit(candidate, executable, target, search, ancestors | {image})
+                    break
+            else:
+                if not weak:
+                    raise SystemExit(f"{image.relative_to(app)}: unresolved required load {name}")
+
+    app = app.resolve()
+    # Paths from package extraction are absolute. Resolve the keys as well for
+    # the standalone audit used on a user-provided extraction.
+    images = {path.resolve(): data for path, data in images.items()}
+    for index, (executable, info) in enumerate(bundle_executables(app)):
+        target = os_version(info["MinimumOSVersion"])
+        if index == 0 and target > IPHONE_X_IOS:
+            raise SystemExit("Host app requires an iOS version newer than the iPhone X test target")
+        visit(executable, executable, target, [], set())
+
+
+def verify_packages(packages, destination, source_app, entitlements, skip_sign):
     for package in packages:
         run("dpkg-deb", "--extract", str(package), str(destination))
     app = destination / APP_PATH
+    verify_permissions(app)
+    for source in source_app.rglob("*"):
+        if source.is_file():
+            relative = source.relative_to(source_app)
+            packaged = app / relative
+            if not packaged.is_file():
+                raise SystemExit(f"Missing packaged file: {relative}")
+            if stat.S_IMODE(packaged.stat().st_mode) != stat.S_IMODE(source.stat().st_mode):
+                raise SystemExit(f"Packaged file mode changed: {relative}")
+    if skip_sign:
+        return
+    audit_macho(app)
     run("codesign", "--verify", "--deep", "--strict", str(app))
     embedded = subprocess.check_output(
         ["codesign", "--display", "--entitlements", "-", "--xml", str(app)]
@@ -140,15 +276,16 @@ def install_scripts(stage):
     debian = stage / "DEBIAN"
     postinst = """#!/bin/sh
 set -e
-if command -v uicache >/dev/null 2>&1; then
-    uicache -p /var/jb/Applications/KFNDroid.app || uicache -a || true
+if [ "$1" = configure ]; then
+    /var/jb/usr/bin/uicache -p /var/jb/Applications/KFNDroid.app
 fi
-exit 0
 """
     postrm = """#!/bin/sh
 set -e
-if [ "$1" = remove ] && command -v uicache >/dev/null 2>&1; then
-    uicache -u /var/jb/Applications/KFNDroid.app || uicache -a || true
+if [ "$1" = remove ] && [ -x /var/jb/usr/bin/uicache ]; then
+    /var/jb/usr/bin/uicache -u /var/jb/Applications/KFNDroid.app ||
+        /var/jb/usr/bin/uicache -a ||
+        echo "KFN Droid: uicache failed to remove the icon" >&2
 fi
 exit 0
 """
@@ -215,6 +352,7 @@ def main():
                 compressed[path.as_posix()] = member.compress_size
         app = payload / "KFNDroid.app"
         branding(app)
+        normalize_permissions(app)
         if not args.skip_sign:
             sign_app(app, args.entitlements)
         with (app / "Info.plist").open("rb") as f:
@@ -255,7 +393,7 @@ def main():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target)
             if i == 0:
-                requires = f"firmware (>= {info['MinimumOSVersion']})"
+                requires = f"firmware (>= {info['MinimumOSVersion']}), uikittools"
                 if runtime_names:
                     requires += ", " + ", ".join(
                         f"{name} (= {VERSION})" for name in runtime_names)
@@ -278,8 +416,7 @@ def main():
         build_output = temp / "packages"
         build_output.mkdir()
         packages = [emit(stage, build_output, package) for stage, package in stages]
-        if not args.skip_sign:
-            verify_packages(packages, temp / "reassembled", args.entitlements)
+        verify_packages(packages, temp / "reassembled", app, args.entitlements, args.skip_sign)
         for p in packages:
             print("SHA256", p.name, sha256(p))
             shutil.move(p, args.out / p.name)

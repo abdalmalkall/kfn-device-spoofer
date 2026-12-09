@@ -1,13 +1,117 @@
 import plistlib
+import shutil
 import stat
+import subprocess
+import sys
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
-from package_rootless import APP_ID, APP_NAME, branding, ipa_relative_path
+from package_rootless import (
+    APP_ID, APP_NAME, APP_PATH, audit_macho, branding, ipa_relative_path, verify_packages,
+)
 
 
 class PackageTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("dpkg-deb"), "requires dpkg-deb")
+    def test_root_owned_deb_makes_private_ipa_members_readable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ipa = root / "fixture.ipa"
+            with zipfile.ZipFile(ipa, "w") as archive:
+                for name, contents in {
+                    "Info.plist": plistlib.dumps({
+                        "CFBundleIdentifier": "com.husk.app", "CFBundleExecutable": "Husk",
+                        "MinimumOSVersion": "15.5",
+                    }),
+                    "Husk": b"executable",
+                    "Frameworks/libFilePickerFix.dylib": b"library",
+                    "Frameworks/libRuntime.dylib": b"library with upstream execute permission",
+                    "Frameworks/Renderer.framework/Renderer": b"framework binary",
+                    "PlugIns/Widget.appex/Info.plist": plistlib.dumps({
+                        "CFBundleIdentifier": "com.husk.app.Widget", "CFBundleExecutable": "Widget",
+                    }),
+                    "PlugIns/Widget.appex/Widget": b"extension executable",
+                    "initramfs-virt": b"guest resource",
+                }.items():
+                    member = zipfile.ZipInfo("Payload/Husk.app/" + name)
+                    member.create_system = 3
+                    mode = 0o700 if name.endswith(("libRuntime.dylib", "/Renderer")) else 0o600
+                    member.external_attr = (stat.S_IFREG | mode) << 16
+                    archive.writestr(member, contents)
+            license_file = root / "LICENSE"
+            license_file.write_text("Fixture license")
+            out = root / "packages"
+            subprocess.run([
+                sys.executable, str(Path(__file__).with_name("package_rootless.py")),
+                "--ipa", str(ipa), "--license", str(license_file),
+                "--entitlements", str(root / "unused"), "--out", str(out),
+                "--allow-unverified", "--skip-sign",
+            ], check=True, capture_output=True, text=True)
+            files = {}
+            for deb in out.glob("*.deb"):
+                with subprocess.Popen(["dpkg-deb", "--fsys-tarfile", str(deb)],
+                                      stdout=subprocess.PIPE) as process:
+                    with tarfile.open(fileobj=process.stdout, mode="r|") as archive:
+                        for member in archive:
+                            if member.isfile() and member.name.startswith("./" + APP_PATH + "/"):
+                                self.assertEqual((member.uid, member.gid), (0, 0))
+                                files[Path(member.name).name] = member.mode
+                    self.assertEqual(process.wait(), 0)
+            self.assertEqual(files["Husk"], 0o755)
+            self.assertEqual(files["libFilePickerFix.dylib"], 0o644)
+            self.assertEqual(files["libRuntime.dylib"], 0o755)
+            self.assertEqual(files["Renderer"], 0o755)
+            self.assertEqual(files["Widget"], 0o755)
+            self.assertEqual(files["initramfs-virt"], 0o644)
+            extracted = root / "extracted"
+            for deb in out.glob("*.deb"):
+                subprocess.run(["dpkg-deb", "-x", str(deb), str(extracted)], check=True)
+            app = extracted / APP_PATH
+            source = root / "expected"
+            shutil.copytree(app, source)
+            (app / "Frameworks/Renderer.framework/Renderer").chmod(0o644)
+            with self.assertRaisesRegex(SystemExit, "Packaged file mode changed: Frameworks/Renderer"):
+                verify_packages([], extracted, source, None, skip_sign=True)
+
+    def test_dyld_checks_host_and_extension_as_separate_processes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            helper = app / "PlugIns" / "Helper.appex"
+            helper.mkdir(parents=True)
+            library = app / "Frameworks" / "New.dylib"
+            library.parent.mkdir()
+            for bundle, name, version in ((app, "Husk", "15.5"), (helper, "Helper", "26.0")):
+                (bundle / "Info.plist").write_bytes(plistlib.dumps({
+                    "CFBundleExecutable": name, "MinimumOSVersion": version,
+                }))
+                (bundle / name).write_bytes(bytes.fromhex("cffaedfe"))
+            library.write_bytes(bytes.fromhex("cffaedfe"))
+            load = ("Load command 1\n cmd LC_LOAD_DYLIB\n name @rpath/New.dylib (offset 24)\n"
+                    "Load command 2\n cmd LC_RPATH\n path @loader_path/../../Frameworks (offset 12)\n")
+            host_load = load.replace("@loader_path/../../", "@executable_path/")
+            headers = {
+                "Husk": ("15.5", ""),
+                "New.dylib": ("17.4", ""),
+                "Helper": ("26.0", load),
+            }
+
+            def otool(args, *, text):
+                version, commands = headers[Path(args[-1]).name]
+                return f"Load command 0\n cmd LC_BUILD_VERSION\n platform 2\n minos {version}\n{commands}"
+
+            with patch("package_rootless.subprocess.check_output", side_effect=otool):
+                audit_macho(app)
+                headers["Husk"] = ("15.5", host_load)
+                with self.assertRaisesRegex(SystemExit, "exceeds the deployment target of Husk"):
+                    audit_macho(app)
+                library.unlink()
+                with self.assertRaisesRegex(SystemExit, "unresolved required load @rpath/New.dylib"):
+                    audit_macho(app)
+
     def test_branding_preserves_import_and_rekeys_bundle_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory)

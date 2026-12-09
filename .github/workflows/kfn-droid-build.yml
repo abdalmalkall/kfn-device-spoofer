@@ -15,17 +15,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test root-owned Debian payloads, branding and dyld checks
+        run: python3 -m unittest discover -s kfn-droid -v
+
   package:
+    needs: tests
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Test bundle metadata and IPA path handling
-        run: python3 -m unittest discover -s kfn-droid
-
       - name: Install packaging tools
+        timeout-minutes: 3
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           if ! command -v dpkg-deb >/dev/null; then
             brew install dpkg
@@ -46,15 +56,18 @@ jobs:
       - name: Package, reassemble and verify the signed bundle
         shell: bash
         run: |
+          set -euo pipefail
           python3 kfn-droid/package_rootless.py \
             --ipa "$RUNNER_TEMP/husk-input/Husk.ipa" \
             --entitlements "$RUNNER_TEMP/husk-input/Husk.entitlements" \
             --license "$RUNNER_TEMP/husk-input/LICENSE" \
-            --out "$RUNNER_TEMP/kfn-droid-debs"
+            --out "$RUNNER_TEMP/kfn-droid-debs" | tee "$RUNNER_TEMP/kfn-droid-audit.txt"
 
       - name: Upload packages for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: KFN-Droid-rootless-alpha
-          path: ${{ runner.temp }}/kfn-droid-debs/*.deb
+          name: KFN-Droid-rootless-alpha4
+          path: |
+            ${{ runner.temp }}/kfn-droid-debs/*.deb
+            ${{ runner.temp }}/kfn-droid-audit.txt
           if-no-files-found: error
