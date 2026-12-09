@@ -63,7 +63,7 @@ jobs:
       - name: Upload packages for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: KFN-Droid-rootless-alpha3
+          name: KFN-Droid-rootless-alpha4
           path: |
             ${{ runner.temp }}/kfn-droid-debs/*.deb
             ${{ runner.temp }}/kfn-droid-audit.txt
