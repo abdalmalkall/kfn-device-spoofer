@@ -16,6 +16,15 @@ KFN Droid is an experimental rootless repackaging of [Husk 3.4](https://github.c
 
 The Droid workflow runs for relevant pull requests and manual dispatches. It uploads test artifacts and has read-only repository permissions. Files already indexed for Sileo are outside this workflow.
 
+## Alpha4 device findings and alpha5 container test
+
+USB logs from iPhone X (iOS 16.7.16, Dopamine rootless) show that LaunchServices registered `com.kfn.droid` as a System app with an app-specific data container and HOME/TMPDIR pointing into it. RunningBoard skipped the launch-time container path lookup. The installed host had the four upstream runtime entitlements and no explicit required container. The sandbox rejected file creation in that same container. Those denials identify a sandbox binding problem independently of UNIX ownership. The package installs only the root-owned app payload and does not write to mobile's data container. The USB House Arrest service returned `InstallationLookupFailed` despite the file sharing flag, so this check did not establish ownership of the on-device container.
+
+- **Settings > Android.** The log records `deny(1) file-write-create` followed by `libcopyfile` reporting `Operation not permitted` on `Documents/edk2-aarch64-code.fd`. This is the destination open during the bundled firmware copy in `prepareFirmware`. Separately, `download()` starts a default URLSession download, checks the HTTP response, moves the callback's temporary file to app temporary storage, and hands it to `finished` for digest/QCOW2 validation and a move into Documents. The trace also shows denied temporary file creation. It does not identify which download callback supplied the Settings error text. The firmware copy logged here is a separate, best-effort startup operation. [GuestImage.swift](https://github.com/Leviidev/Husk/blob/3.4/src/app/Husk/GuestImage.swift)
+- **APK import.** The picker presents, then the sandbox denies creation of `tmp/com.kfn.droid-Inbox`. The attempted open of the staged APK returns `ENOENT`, and the trace ends in picker cancellation. Upstream forwards successfully selected URLs after dismissing the picker. `IncomingFiles` holds a security scope around a plain copy into `Library/Caches/Incoming`, logs copy errors, and passes successful files to the guest queue or native Translation Layer. Translation Layer moves these owned copies into Documents and scans or unpacks them. Its direct plain-APK copy branch uses `NSFileCoordinator` while the security scope is active. The captured failure is upstream of these ingestion branches. [HuskFilePicker.swift](https://github.com/Leviidev/Husk/blob/3.4/src/app/Husk/HuskFilePicker.swift) · [IncomingFiles.swift](https://github.com/Leviidev/Husk/blob/3.4/src/app/Husk/IncomingFiles.swift) · [TranslationLayer.swift](https://github.com/Leviidev/Husk/blob/3.4/src/app/Husk/TranslationLayer.swift)
+
+Alpha5 explicitly requests the sandbox container named `com.kfn.droid` in the signed host entitlement and sets the CodeDirectory identifier to match. Procursus uses the string entitlement as the data container identifier. CI checks the final signature and entitlement contents after extracting the full package set, and the post-install script logs the LaunchServices record. Android guest and native APK code remain the pinned Husk 3.4 code. The device retest determines whether this signing change restores both access paths. [Procursus uicache source](https://github.com/ProcursusTeam/uikittools-ng/blob/main/uicache.m)
+
 ## APK import and JIT
 
 - [HuskFilePicker and IncomingFiles](https://github.com/Leviidev/Husk/tree/3.4/src/app/Husk) handle file picker and incoming file URLs. The importer recognizes APK and split archives (XAPK, APKM and APKS), with separate OBB handling. The repackager preserves the upstream document types and `husk://` callbacks. An upstream Husk installation may also claim that scheme.
@@ -24,7 +33,7 @@ The Droid workflow runs for relevant pull requests and manual dispatches. It upl
 
 ### Physical-device checks before release
 
-1. Install the complete alpha4 set from the CI artifact on iPhone X / iOS 16.7.16 with a working Dopamine rootless bootstrap. Record versions, verify the SpringBoard icon, cold launch, and capture any LaunchServices or dyld errors.
+1. Install the complete alpha5 set from the CI artifact on iPhone X / iOS 16.7.16 with a working Dopamine rootless bootstrap. Record the versions and registration output. Cold launch, retry the Android download, and test the in-app picker separately from the Files share sheet. Capture both attempts and check for sandbox denials for the app's Documents, Caches and temporary inbox.
 2. Import an APK with permission to redistribute it from the in-app picker and from Files. Repeat with a split archive and a malformed file. Verify library entries, errors, and persistence after restart.
 3. For a small known APK, record the selected backend, JIT status, launch, graphics, input and relaunch. Test guest boot separately if testing QEMU. Record available storage and any memory termination. Leave APK execution marked unverified until these checks pass on hardware.
 4. Check upgrade from alpha1 and removal of the app icon. Verify package IDs and exact-version runtime dependencies before reviewing Sileo indexes for release.
@@ -43,7 +52,7 @@ idevicesyslog | tee kfn-droid-logs/launch.log
 # Run after reproducing and stopping the live capture.
 idevicecrashreport -k kfn-droid-logs/crashes
 find kfn-droid-logs/crashes -type f \( -iname '*husk*' -o -iname '*kfn*' -o -iname '*jetsam*' \)
-grep -Ei 'com\.kfn\.droid|KFNDroid|Husk|FilePickerFix|dyld|amfid|runningboardd' kfn-droid-logs/launch.log
+grep -Ei 'System Policy: Husk|Husk\(libcopyfile|Husk\(CFNetwork|\[guest\]|\[ui\]|\[tl\]|com\.kfn\.droid' kfn-droid-logs/launch.log
 ```
 
 If OpenSSH is already enabled on the phone, substitute the address and account for your setup. Run this before refreshing the icon to capture the original registration state. A missing crash report makes the USB live log particularly important.
