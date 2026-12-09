@@ -1,0 +1,114 @@
+name: Build KFN Droid (standalone Sileo app)
+
+on:
+  push:
+    branches: [main, kfn-droid-package-v1]
+    paths:
+      - "kfn-droid/**"
+      - "scripts/update_apt.py"
+      - ".github/workflows/kfn-droid-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kfn-droid-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout KFN repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install packaging tools
+        run: |
+          set -euo pipefail
+          if ! command -v dpkg-deb >/dev/null || ! command -v dpkg-scanpackages >/dev/null; then
+            brew install dpkg
+          fi
+
+      - name: Fetch and verify Husk 3.4 upstream release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/kfn-droid-input
+          curl --fail --location --retry 4 --retry-delay 5 \
+            -o /tmp/kfn-droid-input/Husk.ipa \
+            https://github.com/Leviidev/Husk/releases/download/3.4/Husk.ipa
+          echo '3907f099d91411c24d703d825276102d2ba213c628cd6701fb977c25fe398fab  /tmp/kfn-droid-input/Husk.ipa' | shasum -a 256 -c -
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/Leviidev/Husk/3.4/LICENSE \
+            -o /tmp/kfn-droid-input/LICENSE
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/Leviidev/Husk/3.4/src/app/Husk/Husk.entitlements \
+            -o /tmp/kfn-droid-input/Husk.entitlements
+          test -s /tmp/kfn-droid-input/LICENSE
+          test -s /tmp/kfn-droid-input/Husk.entitlements
+
+      - name: Package independent KFN Droid rootless app and runtimes
+        run: |
+          set -euo pipefail
+          python3 kfn-droid/package_rootless.py \
+            --ipa /tmp/kfn-droid-input/Husk.ipa \
+            --entitlements /tmp/kfn-droid-input/Husk.entitlements \
+            --license /tmp/kfn-droid-input/LICENSE \
+            --out docs/debs
+
+      - name: Validate every KFN Droid Debian package
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(docs/debs/com.kfn.droid_*.deb docs/debs/com.kfn.droid.runtime*.deb)
+          test "${#files[@]}" -ge 2
+          for file in "${files[@]}"; do
+            test -s "$file"
+            test "$(dpkg-deb -f "$file" Architecture)" = iphoneos-arm64
+            size=$(stat -f %z "$file")
+            test "$size" -lt 95000000
+            dpkg-deb --contents "$file" > /dev/null
+          done
+          dpkg-deb -c docs/debs/com.kfn.droid_*.deb > /tmp/kfn-droid-package-files.txt
+          grep -q '/var/jb/Applications/KFNDroid.app/Info.plist' /tmp/kfn-droid-package-files.txt
+          grep -q '/var/jb/Applications/KFNDroid.app/Husk' /tmp/kfn-droid-package-files.txt
+          echo "KFN Droid Debian packages validated."
+
+      - name: Regenerate shared KFN Sileo APT indexes
+        run: python3 scripts/update_apt.py
+
+      - name: Verify the separate package appears in source index
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '^Package: com.kfn.droid$' docs/Packages
+          grep -q '^Package: com.roboa.ios26spoofer$' docs/Packages
+          grep -q '^Version: 0.1.0~alpha1$' docs/Packages
+          grep -q 'Depiction: .*kfn-droid.html' docs/Packages
+          echo "Existing Spoofer and separate Droid packages coexist."
+
+      - name: Upload experimental deb packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: KFN-Droid-rootless-alpha
+          path: docs/debs/com.kfn.droid*.deb
+          if-no-files-found: error
+
+      - name: Publish to existing Sileo source (main only)
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release docs/debs/
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish KFN Droid standalone rootless package to Sileo"
+            git fetch origin main
+            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+            git push origin HEAD:main
+          fi
