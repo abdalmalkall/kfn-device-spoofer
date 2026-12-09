@@ -67,7 +67,7 @@ def verify_packages(packages, destination, entitlements):
     app = destination / APP_PATH
     run("codesign", "--verify", "--deep", "--strict", str(app))
     embedded = subprocess.check_output(
-        ["codesign", "-d", "--entitlements", "-", str(app)]
+        ["codesign", "--display", "--entitlements", "-", "--xml", str(app)]
     )
     if plistlib.loads(embedded) != plistlib.loads(entitlements.read_bytes()):
         raise SystemExit("Packaged app entitlements do not match the signing input")
