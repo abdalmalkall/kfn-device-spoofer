@@ -101,3 +101,45 @@ Share the matching report or launch-log excerpt with the package version, Dopami
 2. Add Arabic resources to the app and relevant extensions. Localize the library, import picker, install errors, JIT setup and settings using the upstream localization keys. Verify RTL navigation, truncation, VoiceOver, plurals and bidirectional APK filenames on the iPhone X display.
 3. Apply KFN artwork and display names in source. Keep the Debian and host bundle IDs stable, audit extension IDs, background task IDs, callbacks and document types, and test existing data across an upgrade. The current package changes the display name, including the existing localized display-name resources.
 4. Retain Husk attribution in About and ship upstream notices plus the applicable licenses for QEMU and every bundled component. For release, verify exact corresponding source, patches, pinned dependencies and build scripts for the binaries being distributed. See [COPYRIGHT.md](COPYRIGHT.md).
+
+## Experimental alpha6
+
+Alpha6 compiles the Husk host and its translation-layer code from Husk 3.4 commit
+`acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a` with [the KFN patch](husk-3.4-alpha6.patch).
+The build links it against the QEMU and file picker libraries from the SHA-256-verified 3.4 IPA.
+That IPA also supplies the identical firmware, shaders, extension binaries, APK support
+resources and remaining runtime libraries. These dependencies keep their upstream notices.
+The workflow uses Xcode 26.3 and a pinned Rust toolchain with upstream's Cargo lockfile.
+For a local macOS build, install XcodeGen, Rustup and dpkg, then use
+`bash kfn-droid/build_alpha6.sh /path/to/Husk-3.4.ipa /path/to/new-build-directory`.
+The Actions workflow includes the signing and packaging invocation and emits the app,
+four exact-version runtime packages, a packaging audit and the patched source archive.
+The workflow has read-only repository permissions and uploads artifacts to Actions.
+
+### Android boot and display
+
+- **Settings > Android > Android Diagnostics** shows the image and validation result,
+  JIT probe state, QEMU stage and RAM, serial milestones, Android's boot-completed
+  property, the Home activity result, and the host framebuffer result. It can
+  share the app and serial logs. If iOS terminates the app, collect any relevant
+  crash or JetsamEvent report alongside the last startup stage.
+- Android startup checks the container, UEFI variables and userdata first. QEMU
+  reads firmware directly from the signed app bundle. A release digest is enforced
+  when the guest manifest supplies one. The system image, EFI variables and
+  userdata must have a QCOW2 header before QEMU starts.
+- On devices below 3328 MiB physical RAM the first test uses the software renderer,
+  1024–1536 MiB anonymous guest RAM and a 64 MiB requested TCG cache with split W^X.
+  It skips downloading or restoring the shipped snapshot and defaults autosave
+  off unless the user has set a preference. The measured host headroom and
+  selected guest RAM are recorded in the log. Existing userdata remains usable.
+- In **Settings > Android > Input**, start with **480 × 1040 at 240 DPI**.
+  Select **360 × 776** or **720 × 1560** and **160, 240, 320, or 400 DPI** as needed.
+  The settings are persisted and take effect on the next guest start. Android's
+  window manager applies and confirms the DPI override over the guest bridge.
+- On iPhone X with iOS 16.7.16 and Dopamine, verify that the five packages install,
+  Android downloads, the JIT probe verifies executable memory, and the actual
+  Android launcher appears and responds. Check portrait and rotated touch at all
+  four corners, Home navigation, text input with the iOS keyboard open, and
+  permission and import dialogs at the default density. Retest APK import and one
+  native translation-layer app. A successful bridge probe or a completed Metal
+  frame by itself cannot verify the visible launcher.
