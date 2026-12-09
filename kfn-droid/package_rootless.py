@@ -7,19 +7,19 @@ Requires macOS codesign, dpkg-deb and the original upstream license.
 """
 import argparse
 import hashlib
-import os
 import plistlib
 import shutil
 import stat
 import subprocess
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 APP_ID = "com.kfn.droid"
 APP_NAME = "KFN Droid"
-VERSION = "0.1.0~alpha1"
+VERSION = "0.1.0~alpha2"
 ARCH = "iphoneos-arm64"
+APP_PATH = "var/jb/Applications/KFNDroid.app"
 HUSK_34_SHA256 = "3907f099d91411c24d703d825276102d2ba213c628cd6701fb977c25fe398fab"
 MAX_SIZE = 95000000
 # Conservative per-group budget based on the IPA's existing compressed sizes.
@@ -59,7 +59,27 @@ def sign_app(app, entitlements):
                 run("codesign", "--force", "--sign", "-", "--timestamp=none", str(f))
     run("codesign", "--force", "--sign", "-", "--timestamp=none",
         "--entitlements", str(entitlements), str(app))
+
+
+def verify_packages(packages, destination, entitlements):
+    for package in packages:
+        run("dpkg-deb", "--extract", str(package), str(destination))
+    app = destination / APP_PATH
     run("codesign", "--verify", "--deep", "--strict", str(app))
+    embedded = subprocess.check_output(
+        ["codesign", "-d", "--entitlements", "-", str(app)]
+    )
+    if plistlib.loads(embedded) != plistlib.loads(entitlements.read_bytes()):
+        raise SystemExit("Packaged app entitlements do not match the signing input")
+
+
+def ipa_relative_path(relative, mode):
+    path = PurePosixPath(relative)
+    if (not path.parts or path.is_absolute() or ".." in path.parts
+            or "\\" in relative or ":" in relative
+            or stat.S_IFMT(mode) not in (0, stat.S_IFREG)):
+        raise SystemExit(f"Unsupported IPA member: {relative!r}")
+    return path
 
 
 def branding(app):
@@ -70,17 +90,22 @@ def branding(app):
     info["CFBundleDisplayName"] = APP_NAME
     info["CFBundleName"] = APP_NAME
     info["CFBundleIdentifier"] = APP_ID
-    locales = list(info.get("CFBundleLocalizations", ["en"]))
-    if "ar" not in locales:
-        locales.append("ar")
-    info["CFBundleLocalizations"] = locales
     for entry in info.get("CFBundleURLTypes", []):
-        schemes = entry.get("CFBundleURLSchemes", [])
-        if "husk" in schemes and "kfndroid" not in schemes:
-            schemes.append("kfndroid")
-        entry["CFBundleURLName"] = APP_ID
+        if entry.get("CFBundleURLName") == original_id:
+            entry["CFBundleURLName"] = APP_ID
+    prefix = original_id + "."
+    if "BGTaskSchedulerPermittedIdentifiers" in info:
+        info["BGTaskSchedulerPermittedIdentifiers"] = [
+            APP_ID + identifier[len(original_id):] if identifier.startswith(prefix) else identifier
+            for identifier in info["BGTaskSchedulerPermittedIdentifiers"]
+        ]
     with info_file.open("wb") as f:
         plistlib.dump(info, f)
+
+    for strings in app.glob("*.lproj/InfoPlist.strings"):
+        localized = plistlib.loads(strings.read_bytes())
+        localized.update(CFBundleName=APP_NAME, CFBundleDisplayName=APP_NAME)
+        strings.write_bytes(plistlib.dumps(localized, fmt=plistlib.FMT_BINARY))
 
     # Extension IDs must be prefixed by the host app's new bundle ID.
     for ext in (app / "PlugIns").glob("*.appex"):
@@ -96,7 +121,7 @@ def branding(app):
                 plistlib.dump(data, f)
 
 
-def write_control(folder, package, name, description, dependencies="", recommends=""):
+def write_control(folder, package, name, description, dependencies=""):
     debian = folder / "DEBIAN"
     debian.mkdir(parents=True, exist_ok=True)
     lines = [
@@ -108,8 +133,6 @@ def write_control(folder, package, name, description, dependencies="", recommend
     ]
     if dependencies:
         lines.append(f"Depends: {dependencies}")
-    if recommends:
-        lines.append(f"Recommends: {recommends}")
     (debian / "control").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -124,7 +147,7 @@ exit 0
 """
     postrm = """#!/bin/sh
 set -e
-if command -v uicache >/dev/null 2>&1; then
+if [ "$1" = remove ] && command -v uicache >/dev/null 2>&1; then
     uicache -u /var/jb/Applications/KFNDroid.app || uicache -a || true
 fi
 exit 0
@@ -140,12 +163,13 @@ def emit(stage, output, package):
     run("dpkg-deb", "--root-owner-group", "-Zgzip", "--build", str(stage), str(deb))
     size = deb.stat().st_size
     print(f"{deb.name}: {size} bytes")
-    if size > MAX_SIZE:
+    if size >= MAX_SIZE:
         deb.unlink()
         raise SystemExit(f"Package {package} exceeds GitHub 95 MB safety limit")
-    got = subprocess.check_output(["dpkg-deb", "-f", str(deb), "Package"], text=True).strip()
-    if got != package:
-        raise SystemExit("dpkg control package mismatch")
+    for field, expected in (("Package", package), ("Version", VERSION), ("Architecture", ARCH)):
+        actual = subprocess.check_output(["dpkg-deb", "-f", str(deb), field], text=True).strip()
+        if actual != expected:
+            raise SystemExit(f"{deb.name}: unexpected {field}: {actual}")
     return deb
 
 
@@ -180,16 +204,15 @@ def main():
                     continue
                 # Fixed upstream checksum is required; still disallow zip traversal.
                 relative = member.filename[len(root) + 1:]
-                if not relative or ".." in Path(relative).parts:
-                    raise SystemExit("Unsafe IPA member path")
-                target = payload / "KFNDroid.app" / relative
+                unix_mode = member.external_attr >> 16
+                path = ipa_relative_path(relative, unix_mode)
+                target = payload / "KFNDroid.app" / path
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with z.open(member) as src, target.open("wb") as dest:
+                with z.open(member) as src, target.open("xb") as dest:
                     shutil.copyfileobj(src, dest)
-                unix_mode = (member.external_attr >> 16) & 0o7777
                 if unix_mode:
-                    target.chmod(unix_mode)
-                compressed[relative] = member.compress_size
+                    target.chmod(unix_mode & 0o777)
+                compressed[path.as_posix()] = member.compress_size
         app = payload / "KFNDroid.app"
         branding(app)
         if not args.skip_sign:
@@ -208,7 +231,7 @@ def main():
         for file in sorted(app.rglob("*")):
             if not file.is_file():
                 continue
-            rel = str(file.relative_to(app))
+            rel = file.relative_to(app).as_posix()
             if rel in base:
                 continue
             weight = compressed.get(rel, max(4096, file.stat().st_size))
@@ -224,7 +247,7 @@ def main():
         for i, files in enumerate([base] + groups):
             package = APP_ID if i == 0 else runtime_names[i - 1]
             stage = temp / f"stage-{i}"
-            dest = stage / "var/jb/Applications/KFNDroid.app"
+            dest = stage / APP_PATH
             dest.mkdir(parents=True, exist_ok=True)
             for rel in files:
                 source = app / rel
@@ -232,14 +255,13 @@ def main():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target)
             if i == 0:
-                requires = "firmware (>= 15.5)"
+                requires = f"firmware (>= {info['MinimumOSVersion']})"
                 if runtime_names:
                     requires += ", " + ", ".join(
                         f"{name} (= {VERSION})" for name in runtime_names)
                 write_control(stage, package, APP_NAME,
                               "Android APK runner for rootless iOS; GPL fork based on Husk. Experimental.",
-                              dependencies=requires,
-                              recommends="ai.akemi.appsyncunified")
+                              dependencies=requires)
                 install_scripts(stage)
                 notice = stage / "var/jb/usr/share/doc/kfn-droid"
                 notice.mkdir(parents=True, exist_ok=True)
@@ -253,10 +275,15 @@ def main():
                 write_control(stage, package, APP_NAME + " runtime",
                               "Required files for the KFN Droid Android compatibility runtime.")
             stages.append((stage, package))
-        packages = [emit(stage, args.out, package) for stage, package in stages]
+        build_output = temp / "packages"
+        build_output.mkdir()
+        packages = [emit(stage, build_output, package) for stage, package in stages]
+        if not args.skip_sign:
+            verify_packages(packages, temp / "reassembled", args.entitlements)
         for p in packages:
             print("SHA256", p.name, sha256(p))
-        print(f"KFN Droid prepared in {len(packages)} independently installable .deb parts")
+            shutil.move(p, args.out / p.name)
+        print(f"KFN Droid prepared in {len(packages)} .deb parts")
 
 
 if __name__ == "__main__":
