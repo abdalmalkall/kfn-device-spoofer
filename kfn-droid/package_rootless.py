@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 
 APP_ID = "com.kfn.droid"
 APP_NAME = "KFN Droid"
-VERSION = "0.1.0~alpha3"
+VERSION = "0.1.0~alpha4"
 ARCH = "iphoneos-arm64"
 APP_PATH = "var/jb/Applications/KFNDroid.app"
 HUSK_34_SHA256 = "3907f099d91411c24d703d825276102d2ba213c628cd6701fb977c25fe398fab"
@@ -136,7 +136,9 @@ def audit_macho(app, otool=("otool",)):
         images[path] = macho_load_commands(output)
         minimum, dependencies, _ = images[path]
         local = [name for name, weak in dependencies if not weak and name.startswith("@")]
-        print(f"{path.relative_to(app)}: arm64 iOS {'.'.join(map(str, minimum))}; local loads {local}")
+        mode = stat.S_IMODE(path.stat().st_mode)
+        print(f"{path.relative_to(app)}: mode {mode:04o}; arm64 iOS "
+              f"{'.'.join(map(str, minimum))}; local loads {local}")
 
     def expand(value, executable, loader):
         for token, directory in (("@executable_path/", executable.parent),
@@ -183,11 +185,19 @@ def audit_macho(app, otool=("otool",)):
         visit(executable, executable, target, [], set())
 
 
-def verify_packages(packages, destination, entitlements, skip_sign):
+def verify_packages(packages, destination, source_app, entitlements, skip_sign):
     for package in packages:
         run("dpkg-deb", "--extract", str(package), str(destination))
     app = destination / APP_PATH
     verify_permissions(app)
+    for source in source_app.rglob("*"):
+        if source.is_file():
+            relative = source.relative_to(source_app)
+            packaged = app / relative
+            if not packaged.is_file():
+                raise SystemExit(f"Missing packaged file: {relative}")
+            if stat.S_IMODE(packaged.stat().st_mode) != stat.S_IMODE(source.stat().st_mode):
+                raise SystemExit(f"Packaged file mode changed: {relative}")
     if skip_sign:
         return
     audit_macho(app)
@@ -406,7 +416,7 @@ def main():
         build_output = temp / "packages"
         build_output.mkdir()
         packages = [emit(stage, build_output, package) for stage, package in stages]
-        verify_packages(packages, temp / "reassembled", args.entitlements, args.skip_sign)
+        verify_packages(packages, temp / "reassembled", app, args.entitlements, args.skip_sign)
         for p in packages:
             print("SHA256", p.name, sha256(p))
             shutil.move(p, args.out / p.name)
