@@ -1182,10 +1182,26 @@ index a8562af..0000000
 -    }
 -}
 diff --git a/src/app/Husk/ItemPages.swift b/src/app/Husk/ItemPages.swift
-index 72ebb44..3871bae 100644
+index 72ebb44..b4bcade 100644
 --- a/src/app/Husk/ItemPages.swift
 +++ b/src/app/Husk/ItemPages.swift
-@@ -708,6 +708,7 @@ struct AndroidSystemPage: View {
+@@ -323,6 +323,7 @@ struct GamePage: View {
+             }
+             return
+         }
++        guard JITBootstrap.ready else { turnOnJIT(); return }
+         playPrepared()
+     }
+
+@@ -464,6 +465,7 @@ struct PS4GamePage: View {
+     }
+
+     private func playPS4() {
++        guard JITBootstrap.ready else { jit.enable(); return }
+         playing = true
+     }
+
+@@ -708,6 +710,7 @@ struct AndroidSystemPage: View {
 
          }
          .listStyle(.insetGrouped)
@@ -1193,7 +1209,7 @@ index 72ebb44..3871bae 100644
          .navigationTitle("Android")
          .navigationBarTitleDisplayMode(.inline)
          .animation(.easeInOut(duration: 0.2), value: status)
-@@ -754,17 +755,14 @@ struct AndroidSystemPage: View {
+@@ -754,17 +757,14 @@ struct AndroidSystemPage: View {
          } else {
              switch guest.state {
              case .missing:
@@ -1609,7 +1625,7 @@ index 0000000..795ddbb
 +    }
 +}
 diff --git a/src/app/Husk/Launcher.swift b/src/app/Husk/Launcher.swift
-index 2fd397c..6a4afcb 100644
+index 2fd397c..96a7f0c 100644
 --- a/src/app/Husk/Launcher.swift
 +++ b/src/app/Husk/Launcher.swift
 @@ -184,7 +184,7 @@ enum Launcher {
@@ -1637,6 +1653,41 @@ index 2fd397c..6a4afcb 100644
              Spacer(minLength: 4)
              Button { router.addSomething() } label: {
                  Image(systemName: "plus")
+@@ -546,7 +544,7 @@ private struct HomeAvatar: View {
+             Button { router.showFiles = true } label: { Label("Files", systemImage: "folder") }
+             Divider()
+             Button { JITNotice.toggle(jit) } label: {
+-                Label(Launcher.jitOn ? "JIT On (\(JITNotice.via(jit)))" : "Turn On JIT", systemImage: "bolt.fill")
++                Label(JITBootstrap.verifiedOrDebugged ? "JIT On (\(JITNotice.via(jit)))" : "Turn On JIT", systemImage: "bolt.fill")
+             }
+             .disabled(jit.busy)
+             Button { router.tab = .settings } label: { Label("Settings", systemImage: "gearshape") }
+@@ -554,14 +552,14 @@ private struct HomeAvatar: View {
+             ZStack(alignment: .topTrailing) {
+                 AccountAvatar(size: 36)
+                 Circle()
+-                    .fill(Launcher.jitOn ? Color.green : Color.orange)
++                    .fill(JITBootstrap.verifiedOrDebugged ? Color.green : Color.orange)
+                     .frame(width: 10, height: 10)
+                     .overlay(Circle().stroke(Console.page, lineWidth: 2))
+                     .offset(x: 1, y: -1)
+             }
+         }
+         .accessibilityLabel("Menu")
+-        .accessibilityValue(Launcher.jitOn ? "JIT on" : "JIT off")
++        .accessibilityValue(JITBootstrap.verifiedOrDebugged ? "JIT on" : "JIT off")
+     }
+ }
+
+@@ -576,7 +574,7 @@ private struct JITNotice: View {
+     }
+
+     static func toggle(_ jit: JITCoordinator) {
+-        if Launcher.jitOn { jit.showSetup = true; return }
++        if JITBootstrap.verifiedOrDebugged { jit.showSetup = true; return }
+         if HuskBuiltInJIT.isAvailable, jit.resolvedMethod == .builtIn { jit.method = .builtIn }
+         jit.enable()
+     }
 @@ -969,7 +967,6 @@ private struct LibraryCell: View {
                  .aspectRatio(1, contentMode: .fit)
                  .overlay { GeometryReader { geo in ItemIcon(item: item, size: geo.size.width) } }
@@ -1668,7 +1719,7 @@ index 77d02f8..493d113 100644
          if jit.method == .trollStore { return "Husk will use TrollStore." }
          switch jit.pairingSource {
 diff --git a/src/app/Husk/QemuRunner.swift b/src/app/Husk/QemuRunner.swift
-index 6797688..027246b 100644
+index 6797688..67d52d5 100644
 --- a/src/app/Husk/QemuRunner.swift
 +++ b/src/app/Husk/QemuRunner.swift
 @@ -47,7 +47,7 @@ final class QemuRunner: ObservableObject {
@@ -1748,7 +1799,7 @@ index 6797688..027246b 100644
                      if line.contains("Kernel panic - not syncing:") {
                          let failure = line
                          DispatchQueue.main.async { QemuRunner.shared.kfnFailure = failure }
-@@ -1790,7 +1799,8 @@ final class QemuRunner: ObservableObject {
+@@ -1790,9 +1799,11 @@ final class QemuRunner: ObservableObject {
                              let stamp = String(format: "%d:%02d", mins, rem)
                              Task { @MainActor in
                                  let r = QemuRunner.shared
@@ -1757,7 +1808,10 @@ index 6797688..027246b 100644
 +                                r.bootProgress = percent
                                  r.setupMessage =
                                      "\(r.bootProgress)%  ·  \(milestone)  ·  \(stamp) elapsed"
++                                HuskLog.log("guest", r.setupMessage ?? milestone)
                              }
+                             break
+                         }
 diff --git a/src/app/Husk/SettingsTab.swift b/src/app/Husk/SettingsTab.swift
 index 158f2fb..d9274ee 100644
 --- a/src/app/Husk/SettingsTab.swift
