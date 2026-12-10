@@ -53,6 +53,24 @@ Name: KFN Droid
 Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
 Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/kfn-droid.html
 
+Package: com.kfn.droid
+Version: 0.1.0~alpha6
+Architecture: iphoneos-arm64
+Maintainer: KFN
+Depends: firmware (>= 15.5), uikittools, com.kfn.droid.runtime1 (= 0.1.0~alpha6), com.kfn.droid.runtime2 (= 0.1.0~alpha6), com.kfn.droid.runtime3 (= 0.1.0~alpha6), com.kfn.droid.runtime4 (= 0.1.0~alpha6)
+Filename: debs/com.kfn.droid_0.1.0~alpha6_iphoneos-arm64.deb
+Size: 4771192
+MD5sum: 944d8a558edb0bee8f55f66f872d2874
+SHA1: 6ece52243158e59d087faa9e2d4339c6e3de4a5f
+SHA256: d2522e3fc76f9a80abae4f91427ddb839343af5bc7f6947e1d063e40c9a14c4b
+Section: Applications
+Homepage: https://github.com/Leviidev/Husk
+Description: Android APK runner for rootless iOS; GPL fork based on Husk. Experimental.
+Author: KFN (based on Husk by Leviidev)
+Name: KFN Droid
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/kfn-droid.html
+
 Package: com.kfn.droid.runtime1
 Version: 0.1.0~alpha1
 Architecture: iphoneos-arm64
@@ -96,6 +114,23 @@ Size: 21680768
 MD5sum: 0bfb69c00d45c3f1108ce970cdacb60d
 SHA1: 464892874c29bb8ffd3a11572a9548c177e007f9
 SHA256: a70b29b0fd0258c91ccdff137f1b3c621e3cf1a189e3f87c8f4a623de030c617
+Section: Applications
+Homepage: https://github.com/Leviidev/Husk
+Description: Required files for the KFN Droid Android compatibility runtime.
+Author: KFN (based on Husk by Leviidev)
+Name: KFN Droid runtime
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/kfn-droid.html
+
+Package: com.kfn.droid.runtime1
+Version: 0.1.0~alpha6
+Architecture: iphoneos-arm64
+Maintainer: KFN
+Filename: debs/com.kfn.droid.runtime1_0.1.0~alpha6_iphoneos-arm64.deb
+Size: 21680770
+MD5sum: 87f70747f2b6734fcbde8a7a6de8f507
+SHA1: 23724e33282a8395d551d6e14b75931715101460
+SHA256: d699ec630f609549c0e4c1f11d025973b8016d05d02bfc21fc6e565c0d689ea7
 Section: Applications
 Homepage: https://github.com/Leviidev/Husk
 Description: Required files for the KFN Droid Android compatibility runtime.
@@ -155,6 +190,23 @@ Name: KFN Droid runtime
 Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
 Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/kfn-droid.html
 
+Package: com.kfn.droid.runtime2
+Version: 0.1.0~alpha6
+Architecture: iphoneos-arm64
+Maintainer: KFN
+Filename: debs/com.kfn.droid.runtime2_0.1.0~alpha6_iphoneos-arm64.deb
+Size: 47328268
+MD5sum: a50adda43417750190416122b6936efe
+SHA1: 877407b714256445153223113a3cf008a3360cc6
+SHA256: 3bf26df2585758fd201a1a4134bc7010d84c754618ea28c9de8cd8a9ad41740a
+Section: Applications
+Homepage: https://github.com/Leviidev/Husk
+Description: Required files for the KFN Droid Android compatibility runtime.
+Author: KFN (based on Husk by Leviidev)
+Name: KFN Droid runtime
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/kfn-droid.html
+
 Package: com.kfn.droid.runtime3
 Version: 0.1.0~alpha1
 Architecture: iphoneos-arm64
@@ -206,6 +258,23 @@ Name: KFN Droid runtime
 Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
 Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/kfn-droid.html
 
+Package: com.kfn.droid.runtime3
+Version: 0.1.0~alpha6
+Architecture: iphoneos-arm64
+Maintainer: KFN
+Filename: debs/com.kfn.droid.runtime3_0.1.0~alpha6_iphoneos-arm64.deb
+Size: 33795272
+MD5sum: ce67f54e76d68574eeb384478b8cb6f3
+SHA1: 5e890a6d662aba3b90e43f0668a6230bcaebae2d
+SHA256: e516dfe8c2130fa30c215cd860e6b559dae3e30909b141c2877a5fbfd5db6de2
+Section: Applications
+Homepage: https://github.com/Leviidev/Husk
+Description: Required files for the KFN Droid Android compatibility runtime.
+Author: KFN (based on Husk by Leviidev)
+Name: KFN Droid runtime
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/kfn-droid.html
+
 Package: com.kfn.droid.runtime4
 Version: 0.1.0~alpha1
 Architecture: iphoneos-arm64
@@ -249,6 +318,23 @@ Size: 34555080
 MD5sum: 0608aa6a55f3cc75e3b29860783ae694
 SHA1: c7eece67d01cf2415ce2a7e1ba164c3bded844e0
 SHA256: bb69daea8e52a4de7f249b864922c0af6142b5cf8b925d784425dafb7a1a54c9
+Section: Applications
+Homepage: https://github.com/Leviidev/Husk
+Description: Required files for the KFN Droid Android compatibility runtime.
+Author: KFN (based on Husk by Leviidev)
+Name: KFN Droid runtime
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/kfn-droid.html
+
+Package: com.kfn.droid.runtime4
+Version: 0.1.0~alpha6
+Architecture: iphoneos-arm64
+Maintainer: KFN
+Filename: debs/com.kfn.droid.runtime4_0.1.0~alpha6_iphoneos-arm64.deb
+Size: 34555064
+MD5sum: 2596f0b5b3edb81840dfac277228002f
+SHA1: 37e7354f2a695369ff341a98e86ab6ee4c8db899
+SHA256: 7af1c16755ed97da21cb7e764eadbbac293074c90ed09474c18d1cdbfe4fe90f
 Section: Applications
 Homepage: https://github.com/Leviidev/Husk
 Description: Required files for the KFN Droid Android compatibility runtime.
