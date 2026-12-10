@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +32,18 @@ jobs:
           bash -n kfn-droid/build_development.sh
           bash -n kfn-droid/build_alpha7.sh
           python3 -m unittest discover -s kfn-droid -v
+
+      - name: Check transfer and resume on Ubuntu
+        run: |
+          set -euo pipefail
+          husk="$RUNNER_TEMP/husk-transfer"
+          git clone --quiet --branch 3.4 --depth 1 https://github.com/Leviidev/Husk.git "$husk"
+          test "$(git -C "$husk" rev-parse HEAD)" = acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a
+          git -C "$husk" apply "$PWD/kfn-droid/husk-3.4-alpha6.patch"
+          git -C "$husk" apply "$PWD/kfn-droid/husk-3.4-alpha7.patch"
+          swiftc -swift-version 5 -O "$husk/src/app/Husk/KFNImageTransfer.swift" \
+            kfn-droid/tests/ImageTransferHarness.swift -o "$RUNNER_TEMP/kfn-transfer-test"
+          python3 -B kfn-droid/tests/test_image_transfer.py "$RUNNER_TEMP/kfn-transfer-test"
 
   package:
     needs: tests

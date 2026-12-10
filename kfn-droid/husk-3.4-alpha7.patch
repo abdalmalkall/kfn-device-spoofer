@@ -253,7 +253,7 @@ index 9dfdeb1..d8ad0e4 100644
                          proxy.scrollTo(last, anchor: .bottom)
                      }
 diff --git a/src/app/Husk/Downloads.swift b/src/app/Husk/Downloads.swift
-index 5cbd2b5..099dc50 100644
+index 5cbd2b5..94adc58 100644
 --- a/src/app/Husk/Downloads.swift
 +++ b/src/app/Husk/Downloads.swift
 @@ -60,7 +60,7 @@ final class Downloads: ObservableObject {
@@ -265,7 +265,40 @@ index 5cbd2b5..099dc50 100644
 
      private let background: URLSession
      private let backgroundDelegate = BackgroundDownloadDelegate()
-@@ -626,13 +626,18 @@ final class DirectDownloadDelegate: NSObject, URLSessionDataDelegate {
+@@ -176,7 +176,9 @@ final class Downloads: ObservableObject {
+         guard let i = jobs.firstIndex(where: { $0.id == id }) else { return }
+         jobs[i].paused = true
+         save()
+-        DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        if !KFNGuestDisplay.constrainedMemory {
++            DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        }
+         for (key, task) in directRunning where key.hasPrefix(id.uuidString) { task.cancel() }
+         background.getAllTasks { tasks in for t in tasks where TaskTag(t.taskDescription)?.job == id { t.cancel() } }
+         handedOff = handedOff.filter { !$0.hasPrefix(id.uuidString) }
+@@ -204,7 +206,9 @@ final class Downloads: ObservableObject {
+         background.getAllTasks { tasks in for t in tasks where TaskTag(t.taskDescription)?.job == id { t.cancel() } }
+         jobs.removeAll { $0.id == id }
+         save()
+-        DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        if !KFNGuestDisplay.constrainedMemory {
++            DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        }
+         LiveDownload.update(jobs: jobs, speed: speed)
+     }
+
+@@ -220,7 +224,9 @@ final class Downloads: ObservableObject {
+     /// Start files until `parallel` are running: Husk's own requests while it is awake, nothing new while it is not (what was handed
+     /// to the background session carries on there).
+     private func pump() {
+-        DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        if !KFNGuestDisplay.constrainedMemory {
++            DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        }
+         guard awake else { return }
+         for job in jobs where !job.paused {
+             for f in job.files where !f.done && f.error == nil {
+@@ -626,13 +632,18 @@ final class DirectDownloadDelegate: NSObject, URLSessionDataDelegate {
  /// The background session's delegate. A finished task's file has to be dealt with before this callback returns (iOS deletes it
  /// after): it is the rest of the file from the tag's offset, so it is appended to the .part (or becomes it, from the start).
  final class BackgroundDownloadDelegate: NSObject, URLSessionDownloadDelegate {
@@ -284,7 +317,7 @@ index 5cbd2b5..099dc50 100644
          guard let tag = TaskTag(downloadTask.taskDescription), let dest = Downloads.destination(tag.kind, tag.path) else { return }
          let part = Downloads.partURL(dest)
          let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
-@@ -664,6 +669,7 @@ final class BackgroundDownloadDelegate: NSObject, URLSessionDownloadDelegate {
+@@ -664,6 +675,7 @@ final class BackgroundDownloadDelegate: NSObject, URLSessionDownloadDelegate {
      }
 
      func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -1298,10 +1331,10 @@ index 89730ae..73716ca 100644
 
 diff --git a/src/app/Husk/KFNImageTransfer.swift b/src/app/Husk/KFNImageTransfer.swift
 new file mode 100644
-index 0000000..795ddbb
+index 0000000..7e7c3de
 --- /dev/null
 +++ b/src/app/Husk/KFNImageTransfer.swift
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,328 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +import Foundation
 +#if canImport(FoundationNetworking)
@@ -1354,7 +1387,8 @@ index 0000000..795ddbb
 +    }
 +
 +    static func fileSize(_ url: URL) -> Int64 {
-+        Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
++        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
++        return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
 +    }
 +
 +    private let image: Image
@@ -1596,8 +1630,13 @@ index 0000000..795ddbb
 +
 +    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
 +        do {
-+            try handle?.close()
++            let output = handle
 +            handle = nil
++            if let output {
++                do { try output.synchronize() }
++                catch { try? output.close(); throw error }
++                try output.close()
++            }
 +            if restart {
 +                failure = nil
 +                restart = false

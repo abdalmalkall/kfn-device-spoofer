@@ -21,6 +21,8 @@ DIGEST = hash_value.hexdigest()
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def do_GET(self):
         if self.path == "/redirect":
             self.send_response(302)
@@ -45,14 +47,21 @@ class Handler(BaseHTTPRequestHandler):
         if offset:
             range_start = offset + (1 if mode == "malformed-range" else 0)
             self.send_header("Content-Range", f"bytes {range_start}-{SIZE - 1}/{SIZE}")
+        interrupted = mode in ("interrupt", "last-modified-interrupt")
+        if interrupted:
+            self.send_header("Connection", "close")
         self.end_headers()
-        limit = min(offset + MIB, SIZE) if mode in ("interrupt", "last-modified-interrupt") else SIZE
+        limit = min(offset + MIB, SIZE) if interrupted else SIZE
         try:
             for pos in range(offset, limit, len(BLOCK)):
                 chunk = MAGIC + BLOCK[len(MAGIC):] if pos == 0 else BLOCK
                 self.wfile.write(chunk[:min(len(BLOCK), limit - pos)])
                 if mode == "slow" and pos % (4 * MIB) == 0:
                     time.sleep(0.25)
+            if interrupted:
+                self.wfile.flush()
+                time.sleep(0.35)
+                self.close_connection = True
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -79,7 +88,9 @@ class TransferTests(unittest.TestCase):
         cmd = [str(HARNESS), f"http://127.0.0.1:{self.server.server_port}/redirect",
                str(self.dir), str(SIZE), DIGEST, mode]
         if measure:
-            cmd = ["/usr/bin/time", "-l", *cmd]
+            timer_args = ["-l"] if sys.platform == "darwin" else [
+                "-f", "%e real seconds, %M KiB maximum resident set size"]
+            cmd = ["/usr/bin/time", *timer_args, *cmd]
         result = subprocess.run(cmd, check=True, timeout=70, capture_output=True, text=True)
         if measure:
             for line in result.stderr.splitlines():
@@ -91,9 +102,10 @@ class TransferTests(unittest.TestCase):
 
     def seed_interrupted(self, mode="interrupt"):
         self.server.mode = mode
-        self.assertNotEqual(self.run_transfer(), "installed")
+        result = self.run_transfer()
+        self.assertNotEqual(result, "installed")
         have = self.partial.stat().st_size
-        self.assertGreater(have, 0)
+        self.assertGreater(have, 0, f"{result} / {self.server.requests} / {(self.dir / 'samples').read_text()}")
         self.assertLess(have, SIZE)
         return have
 
