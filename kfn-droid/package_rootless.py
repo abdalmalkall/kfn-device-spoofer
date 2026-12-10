@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 
 APP_ID = "com.kfn.droid"
 APP_NAME = "KFN Droid"
-VERSION = "0.1.0~alpha8"
+VERSION = "0.1.0~alpha9"
 ARCH = "iphoneos-arm64"
 APP_PATH = "var/jb/Applications/KFNDroid.app"
 HUSK_34_SHA256 = "3907f099d91411c24d703d825276102d2ba213c628cd6701fb977c25fe398fab"
@@ -278,7 +278,7 @@ def branding(app, source_build=False):
         ]
     with info_file.open("wb") as f:
         if source_build:
-            info["HuskBuildCommit"] = "acfd7bc-kfn-alpha7"
+            info["HuskBuildCommit"] = "acfd7bc-kfn-alpha9"
             info.pop("HuskBuildDate", None)
         plistlib.dump(info, f)
 
@@ -361,7 +361,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ipa", type=Path, required=True)
     parser.add_argument("--source-executable", type=Path,
-                        help="Husk host rebuilt from pinned source by build_alpha7.sh.")
+                        help="Husk host rebuilt from pinned source by build_alpha9.sh.")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--entitlements", type=Path, required=True)
     parser.add_argument("--license", type=Path, required=True)
@@ -409,6 +409,20 @@ def main():
                 raise SystemExit("Source executable matches the unmodified release executable")
             print("Rebuilt host SHA256:", sha256(args.source_executable))
             shutil.copyfile(args.source_executable, host)
+            if not args.skip_sign:
+                arabic = args.source_executable.parent / "ar.lproj"
+                for name in ("Localizable.strings", "InfoPlist.strings"):
+                    strings = arabic / name
+                    entries = plistlib.loads(strings.read_bytes())
+                    if not entries or (name == "Localizable.strings" and len(entries) < 490):
+                        raise SystemExit(f"Incomplete Arabic resource: {strings}")
+                    target = app / "ar.lproj" / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(strings, target)
+                localizations = pl.setdefault("CFBundleLocalizations", [])
+                if "ar" not in localizations:
+                    localizations.append("ar")
+                (app / "Info.plist").write_bytes(plistlib.dumps(pl))
         branding(app, source_build=args.source_executable is not None)
         normalize_permissions(app)
         signing_input = temp / "rootless.entitlements"
@@ -470,9 +484,9 @@ def main():
                 (notice / "SOURCE").write_text(
                     "Husk source: https://github.com/Leviidev/Husk/tree/"
                     "acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a\n"
-                    "KFN-Droid-alpha7-source.tar.gz accompanies the packages in Actions.\n"
+                    "KFN-Droid-alpha9-source.tar.gz: https://abdalmalkall.github.io/kfn-device-spoofer/sources/KFN-Droid-alpha9-source.tar.gz\n"
                     "KFN branding / packager: "
-                    "https://github.com/abdalmalkall/kfn-device-spoofer/tree/kfn-droid-alpha7/kfn-droid\n"
+                    "https://github.com/abdalmalkall/kfn-device-spoofer/tree/main/kfn-droid\n"
                     "License: GPL-2.0-or-later; bundled libraries retain their own notices.\n")
             else:
                 write_control(stage, package, APP_NAME + " runtime",

@@ -111,7 +111,7 @@ class PackageTests(unittest.TestCase):
             license_file = root / "LICENSE"
             license_file.write_text("Fixture license")
             out = root / "packages"
-            host = root / "Husk-alpha7"
+            host = root / "Husk-alpha9"
             host.write_bytes(b"rebuilt executable")
             subprocess.run([
                 sys.executable, str(Path(__file__).with_name("package_rootless.py")),
@@ -141,7 +141,7 @@ class PackageTests(unittest.TestCase):
             app = extracted / APP_PATH
             self.assertEqual((app / "Husk").read_bytes(), host.read_bytes())
             info = plistlib.loads((app / "Info.plist").read_bytes())
-            self.assertEqual(info["HuskBuildCommit"], "acfd7bc-kfn-alpha7")
+            self.assertEqual(info["HuskBuildCommit"], "acfd7bc-kfn-alpha9")
             source = root / "expected"
             shutil.copytree(app, source)
             (app / "Frameworks/Renderer.framework/Renderer").chmod(0o644)

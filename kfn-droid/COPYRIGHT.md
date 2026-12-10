@@ -13,3 +13,5 @@ The Actions source archive includes the pinned Husk tree, both patches, the
 transfer regression tests, and the build and packaging scripts.
 
 Alpha8 applies [fix_alpha8.py](fix_alpha8.py) and the Arabic localization resources. The matching source archive is supplied alongside the Debian packages at https://abdalmalkall.github.io/kfn-device-spoofer/sources/KFN-Droid-alpha8-source.tar.gz . The version remains experimental; sound-device snapshots are unsupported and device acceptance is pending.
+
+Alpha9 includes the low-memory boot mitigations and the alpha8 Arabic resources in the signed app. Matching source: https://abdalmalkall.github.io/kfn-device-spoofer/sources/KFN-Droid-alpha9-source.tar.gz .
