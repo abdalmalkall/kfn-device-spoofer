@@ -326,7 +326,7 @@ index 5cbd2b5..94adc58 100644
          let ns = error as NSError
          let cancelled = ns.code == NSURLErrorCancelled
 diff --git a/src/app/Husk/GuestImage.swift b/src/app/Husk/GuestImage.swift
-index dd3ff79..523b6d4 100644
+index dd3ff79..9d31865 100644
 --- a/src/app/Husk/GuestImage.swift
 +++ b/src/app/Husk/GuestImage.swift
 @@ -220,41 +220,18 @@ final class GuestImage: ObservableObject {
@@ -417,11 +417,11 @@ index dd3ff79..523b6d4 100644
 +    var freeDownloadStorage: Int64? { try? Self.availableStorage(at: documents) }
 +
 +    nonisolated private static func availableStorage(at url: URL) throws -> Int64 {
-+        let values = try url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
-+        guard let free = values.volumeAvailableCapacity else {
++        let attributes = try FileManager.default.attributesOfFileSystem(forPath: url.path)
++        guard let free = attributes[.systemFreeSize] as? NSNumber else {
 +            throw KFNImageTransfer.Failure("Could not measure available storage on the Android volume.")
 +        }
-+        return Int64(free)
++        return free.int64Value
 +    }
 +
 +    func noteMemoryWarning() {
