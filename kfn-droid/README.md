@@ -128,8 +128,10 @@ The workflow has read-only repository permissions and uploads artifacts to Actio
   [guest manifest](https://github.com/Leviidev/Husk/releases/download/lineage-v2/manifest.json)
   or the pinned v12 fallback, which is 2.06 GB. The system image, EFI variables and
   userdata must have a QCOW2 header before QEMU starts.
-- On devices below 3328 MiB physical RAM the first test uses the software renderer,
-  1024–1536 MiB anonymous guest RAM and a 64 MiB requested TCG cache with split W^X.
+- On devices below 3328 MiB physical RAM, QEMU uses software scanout and the host
+  displays its pixels through Core Animation without opening a Metal device for
+  the guest. The VM uses 1024–1536 MiB anonymous guest RAM and a 64 MiB requested
+  TCG cache with split W^X.
   It skips downloading or restoring the shipped snapshot and defaults autosave
   off unless the user has set a preference. The measured host headroom and
   selected guest RAM are recorded in the log. Existing userdata remains usable.

@@ -1,5 +1,19 @@
+diff --git a/src/app/Husk/ApkMetadata.swift b/src/app/Husk/ApkMetadata.swift
+index 9fd861e..e7db029 100644
+--- a/src/app/Husk/ApkMetadata.swift
++++ b/src/app/Husk/ApkMetadata.swift
+@@ -311,8 +311,7 @@ private final class ResourceTable {
+     /// The string a resource id resolves to, preferring the default locale.
+     func string(for id: UInt32) -> String? {
+         let found = entries(for: id).filter { $0.dataType == 0x03 }
+-        guard !found.isEmpty else { return nil }
+-        let best = found.first { $0.locale == 0 } ?? found[0]
++        guard let best = found.first(where: { $0.locale == 0 }) ?? found.first else { return nil }
+         return values.string(Int(best.data))
+     }
+
 diff --git a/src/app/Husk/ContentView.swift b/src/app/Husk/ContentView.swift
-index 86369d5..1cd2d50 100644
+index 86369d5..9dfdeb1 100644
 --- a/src/app/Husk/ContentView.swift
 +++ b/src/app/Husk/ContentView.swift
 @@ -116,16 +116,6 @@ struct ContentView: View {
@@ -119,10 +133,21 @@ index 86369d5..1cd2d50 100644
          // Start probing the bridge now, not when the library happens to be
          // opened. isReady is only ever set here, and under the old screen-based
          // navigation this was called when someone chose library mode -- so with
-@@ -409,14 +433,22 @@ struct GuestScreenView: View {
-             // then fails, nothing ever draws into that layer -- so the software
-             // display goes on top and takes over. Without this the fallback is
-             // invisible: the log says it fell back and the screen stays black.
+@@ -398,25 +422,28 @@ struct GuestScreenView: View {
+     var body: some View {
+         ZStack(alignment: .top) {
+             Color.black.ignoresSafeArea()
+-            // The GL surface, not HuskDisplay. ANGLE renders into this layer
+-            // directly; HuskDisplay uploaded a CPU framebuffer itself, which is
+-            // the work the GPU path exists to remove. QemuRunner falls back to
+-            // the software display if GL cannot start, and that path draws
+-            // nothing here -- a black screen with "GL display FAILED" in the log
+-            // is the signal, rather than a silent wrong-looking picture.
+-            // HuskGLView always exists, because it is what publishes the
+-            // CAMetalLayer that QEMU needs before it can bring GL up. If GL
+-            // then fails, nothing ever draws into that layer -- so the software
+-            // display goes on top and takes over. Without this the fallback is
+-            // invisible: the log says it fell back and the screen stays black.
 -            HuskGLScreen().ignoresSafeArea()
 -            // Only once GL is known to have FAILED. While the answer is
 -            // still undecided this must draw nothing: HuskDisplay is opaque,
@@ -133,24 +158,30 @@ index 86369d5..1cd2d50 100644
 -                HuskDisplay().ignoresSafeArea()
 +            VStack(spacing: 6) {
 +                ZStack {
-+                    HuskGLScreen()
-+                        .allowsHitTesting(runner.displayKind == .gl)
++                    if !KFNGuestDisplay.constrainedMemory {
++                        // Keep the ANGLE layer mounted for the lifetime of the guest.
++                        HuskGLScreen().allowsHitTesting(runner.displayKind == .gl)
++                    }
 +                    if runner.displayKind == .software {
 +                        GeometryReader { geometry in
-+                            HuskDisplay()
-+                                .frame(width: rotated ? geometry.size.height : geometry.size.width,
-+                                       height: rotated ? geometry.size.width : geometry.size.height)
-+                                .rotationEffect(.degrees(rotated ? 90 : 0))
-+                                .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
++                            Group {
++                                if KFNGuestDisplay.constrainedMemory { KFNCPUDisplay() }
++                                else { HuskDisplay() }
++                            }
++                            .frame(width: rotated ? geometry.size.height : geometry.size.width,
++                                   height: rotated ? geometry.size.width : geometry.size.height)
++                            .rotationEffect(.degrees(rotated ? 90 : 0))
++                            .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
 +                        }
 +                        .clipped()
 +                    }
 +                }
++                .frame(maxWidth: .infinity, maxHeight: .infinity)
 +                if !chromeHidden { controls }
              }
 
              // Boot progress, over the guest's own screen.
-@@ -439,10 +471,7 @@ struct GuestScreenView: View {
+@@ -439,10 +466,7 @@ struct GuestScreenView: View {
                  .padding(.horizontal, 18).padding(.vertical, 14)
                  .huskPanel(RoundedRectangle(cornerRadius: 14, style: .continuous))
                  .frame(maxWidth: 300)
@@ -162,7 +193,7 @@ index 86369d5..1cd2d50 100644
                  .transition(.opacity)
              }
 
-@@ -450,95 +479,86 @@ struct GuestScreenView: View {
+@@ -450,95 +474,86 @@ struct GuestScreenView: View {
              // what both the on-screen keyboard and hardware key events depend on.
              KeyCapture(active: $keyboard).frame(width: 0, height: 0)
 
@@ -289,7 +320,10 @@ index 86369d5..1cd2d50 100644
 +                    } label: {
 +                        Label(rotated ? "Unrotate picture" : "Rotate picture",
 +                              systemImage: "rotate.right")
-+                    }
+                     }
+-                    .padding(.horizontal, 6).padding(.vertical, 3)
+-                    .huskPanel(Capsule())
+-                    .padding(.bottom, 8)
 +                    Divider()
 +                    Button {
 +                        QemuRunner.shared.saveState(reason: "asked from full screen")
@@ -300,10 +334,7 @@ index 86369d5..1cd2d50 100644
 +                    .disabled(runner.isSavingState)
 +                    Button { showLogs = true } label: {
 +                        Label("Console", systemImage: "terminal")
-                     }
--                    .padding(.horizontal, 6).padding(.vertical, 3)
--                    .huskPanel(Capsule())
--                    .padding(.bottom, 8)
++                    }
 +                } label: {
 +                    Image(systemName: "ellipsis")
 +                        .font(.system(size: 17, weight: .medium))
@@ -330,7 +361,7 @@ index 86369d5..1cd2d50 100644
          }
      }
  }
-@@ -638,49 +658,50 @@ struct ControlsSheet: View {
+@@ -638,49 +653,50 @@ struct ControlsSheet: View {
      var body: some View {
          ZStack {
              Theme.backdrop
@@ -418,7 +449,7 @@ index 86369d5..1cd2d50 100644
          }
      }
 
-@@ -717,23 +738,24 @@ private struct AndroidStartWarning: View {
+@@ -717,23 +733,24 @@ private struct AndroidStartWarning: View {
      @State private var wait = 5
 
      var body: some View {
@@ -836,7 +867,7 @@ index 438afb5..dd3ff79 100644
      }
  }
 diff --git a/src/app/Husk/HuskBridgeFS.swift b/src/app/Husk/HuskBridgeFS.swift
-index 348b4e9..4f379d3 100644
+index 348b4e9..71e3f8b 100644
 --- a/src/app/Husk/HuskBridgeFS.swift
 +++ b/src/app/Husk/HuskBridgeFS.swift
 @@ -905,6 +905,56 @@ final class AndroidHost: ObservableObject {
@@ -940,6 +971,30 @@ index 348b4e9..4f379d3 100644
                          self?.status = attempt < 4 ? "Starting Android…"
                                                     : "Waiting for Android (\(attempt * 3)s)…"
                      }
+@@ -1162,13 +1225,16 @@ final class AndroidHost: ObservableObject {
+         } }
+         guard !safe.isEmpty else { return }
+
+-        let script = "for p in " + safe.joined(separator: " ") + "; do "
+-                   + "echo \"#P $p\"; "
+-                   + "dumpsys package \"$p\" 2>/dev/null | grep -E "
+-                   + "\"versionName=|primaryCpuAbi=|categoryHint=|appCategory=\" | head -8; "
+-                   + "echo \"#K\"; "
+-                   + "pm path \"$p\" 2>/dev/null | sed 's/^package://' | "
+-                   + "while read a; do stat -c %s \"$a\" 2>/dev/null; done; done"
++        let packageNames = safe.joined(separator: " ")
++        let script = [
++            "for p in \(packageNames); do",
++            "echo \"#P $p\";",
++            "dumpsys package \"$p\" 2>/dev/null | grep -E",
++            "\"versionName=|primaryCpuAbi=|categoryHint=|appCategory=\" | head -8;",
++            "echo \"#K\";",
++            "pm path \"$p\" 2>/dev/null | sed 's/^package://' |",
++            "while read a; do stat -c %s \"$a\" 2>/dev/null; done; done"
++        ].joined(separator: " ")
+
+         guard let text = try? GuestBridge.shared.shell(script, timeout: 180) else {
+             HuskLog.log("bridge", "could not read app details")
 diff --git a/src/app/Husk/HuskMetalView.swift b/src/app/Husk/HuskMetalView.swift
 index 70a0c25..08ed1ac 100644
 --- a/src/app/Husk/HuskMetalView.swift
@@ -1297,8 +1352,152 @@ index 0000000..89730ae
 +        }
 +    }
 +}
+diff --git a/src/app/Husk/KFNCPUDisplay.swift b/src/app/Husk/KFNCPUDisplay.swift
+new file mode 100644
+index 0000000..79ce75f
+--- /dev/null
++++ b/src/app/Husk/KFNCPUDisplay.swift
+@@ -0,0 +1,123 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++import SwiftUI
++import UIKit
++
++/// Presents the QEMU software scanout through Core Animation on low-memory
++/// devices. This path does not open a Metal device in the app process.
++final class KFNCPUFramebufferView: UIView {
++    private var displayLink: CADisplayLink?
++    private var lastSequence: UInt64?
++    private var lastTouch: (Int32, Int32)?
++    private var guestSize: CGSize = .zero
++    private var reportedAfterHome = false
++    private let colorSpace = CGColorSpaceCreateDeviceRGB()
++    var homeStarted = false
++
++    override init(frame: CGRect) {
++        super.init(frame: frame)
++        backgroundColor = .black
++        isOpaque = true
++        layer.contentsGravity = .resizeAspect
++        layer.magnificationFilter = .linear
++    }
++
++    required init?(coder: NSCoder) { fatalError("not supported") }
++
++    override func didMoveToWindow() {
++        super.didMoveToWindow()
++        displayLink?.invalidate()
++        displayLink = nil
++        if window != nil {
++            let displayLink = CADisplayLink(target: self, selector: #selector(updateFrame))
++            displayLink.preferredFramesPerSecond = 15
++            displayLink.add(to: .main, forMode: .common)
++            self.displayLink = displayLink
++        }
++    }
++
++    @objc private func updateFrame() {
++        guard husk_display_sequence() != lastSequence else { return }
++        var info = HuskFrameInfo()
++        guard husk_display_lock_frame(&info) else { return }
++        let width = Int(info.width)
++        let height = Int(info.height)
++        let stride = Int(info.stride)
++        guard let pixels = info.pixels, info.bpp == 32, stride >= width * 4 else {
++            husk_display_unlock_frame()
++            QemuRunner.shared.kfnDisplayFailure = "Unsupported QEMU software framebuffer format."
++            return
++        }
++        // QEMU owns the source memory until unlock. The layer retains only a copy.
++        let data = Data(bytes: pixels, count: stride * height)
++        husk_display_unlock_frame()
++        lastSequence = info.sequence
++
++        let format = CGBitmapInfo.byteOrder32Little.union(
++            CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue))
++        guard let provider = CGDataProvider(data: data as CFData),
++              let image = CGImage(width: width, height: height, bitsPerComponent: 8,
++                                  bitsPerPixel: 32, bytesPerRow: stride, space: colorSpace,
++                                  bitmapInfo: format, provider: provider, decode: nil,
++                                  shouldInterpolate: true, intent: .defaultIntent) else {
++            QemuRunner.shared.kfnDisplayFailure = "Core Graphics could not create the QEMU framebuffer image."
++            return
++        }
++        CATransaction.begin()
++        CATransaction.setDisableActions(true)
++        layer.contents = image
++        CATransaction.commit()
++
++        let size = CGSize(width: width, height: height)
++        if size != guestSize || (homeStarted && !reportedAfterHome) {
++            guestSize = size
++            reportedAfterHome = homeStarted
++            let phase = homeStarted ? "after Home" : "during startup"
++            QemuRunner.shared.kfnFrameStatus = "CPU frame updated \(phase) · \(width) × \(height)"
++            QemuRunner.shared.kfnDisplayFailure = nil
++        }
++    }
++
++    private func guestPoint(_ point: CGPoint) -> (Int32, Int32)? {
++        guard guestSize.width > 0, guestSize.height > 0, !bounds.isEmpty else { return nil }
++        let scale = min(bounds.width / guestSize.width, bounds.height / guestSize.height)
++        let x = bounds.midX - guestSize.width * scale / 2
++        let y = bounds.midY - guestSize.height * scale / 2
++        let gx = (point.x - x) / scale
++        let gy = (point.y - y) / scale
++        guard gx >= 0, gy >= 0, gx < guestSize.width, gy < guestSize.height else { return nil }
++        return (Int32(gx), Int32(gy))
++    }
++
++    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
++        if let touch = touches.first { move(touch) }
++    }
++
++    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
++        if let touch = touches.first { move(touch) }
++    }
++
++    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { releasePointer() }
++    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { releasePointer() }
++
++    private func move(_ touch: UITouch) {
++        guard let point = guestPoint(touch.location(in: self)) else { return }
++        lastTouch = point
++        husk_display_send_pointer(point.0, point.1, true)
++    }
++
++    private func releasePointer() {
++        guard let point = lastTouch else { return }
++        lastTouch = nil
++        husk_display_send_pointer(point.0, point.1, false)
++    }
++}
++
++struct KFNCPUDisplay: UIViewRepresentable {
++    @ObservedObject private var host = AndroidHost.shared
++
++    func makeUIView(context: Context) -> KFNCPUFramebufferView { KFNCPUFramebufferView(frame: .zero) }
++
++    func updateUIView(_ view: KFNCPUFramebufferView, context: Context) {
++        view.homeStarted = host.kfnHomeStarted
++    }
++}
+diff --git a/src/app/Husk/ProfileView.swift b/src/app/Husk/ProfileView.swift
+index 3fcb4c3..9e36a98 100644
+--- a/src/app/Husk/ProfileView.swift
++++ b/src/app/Husk/ProfileView.swift
+@@ -19,8 +19,8 @@ struct ProfileView: View {
+             .background(Console.page.ignoresSafeArea())
+             .toolbar {
+                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+-                if account.signedIn {
+-                    ToolbarItem(placement: .primaryAction) {
++                ToolbarItem(placement: .primaryAction) {
++                    if account.signedIn {
+                         Menu {
+                             Button { editing = true } label: { Label("Edit Profile", systemImage: "pencil") }
+                             if let u = account.user {
 diff --git a/src/app/Husk/QemuRunner.swift b/src/app/Husk/QemuRunner.swift
-index 98bcd0f..c9a1188 100644
+index 98bcd0f..6797688 100644
 --- a/src/app/Husk/QemuRunner.swift
 +++ b/src/app/Husk/QemuRunner.swift
 @@ -11,6 +11,24 @@ import os
@@ -1528,7 +1727,15 @@ index 98bcd0f..c9a1188 100644
          HuskLog.log("qemu", restored
              ? "restored a saved machine -- Android is already booted"
              : "no saved machine; booting Android from cold")
-@@ -1530,6 +1527,7 @@ final class QemuRunner: ObservableObject {
+@@ -1525,11 +1522,14 @@ final class QemuRunner: ObservableObject {
+         }
+         DispatchQueue.main.async {
+             QemuRunner.shared.displayKind = glUp ? .gl : .software
+-            HuskGLView.shared.describePlacement(why: "the display is decided")
++            if !KFNGuestDisplay.constrainedMemory {
++                HuskGLView.shared.describePlacement(why: "the display is decided")
++            }
+         }
 
          startMemoryWatch()
 
@@ -1536,7 +1743,7 @@ index 98bcd0f..c9a1188 100644
          HuskLog.log("qemu", "entering qemu_main_loop() -- this does not return until shutdown")
          qemu_main_loop()
 
-@@ -1537,7 +1535,12 @@ final class QemuRunner: ObservableObject {
+@@ -1537,7 +1537,12 @@ final class QemuRunner: ObservableObject {
          HuskLog.logFootprint("after-main-loop")
          qemu_cleanup()
          HuskLog.log("qemu", "qemu_cleanup() done")
@@ -1550,7 +1757,7 @@ index 98bcd0f..c9a1188 100644
      }
 
      /// Sample memory every few seconds for the whole session.
-@@ -1761,6 +1764,10 @@ final class QemuRunner: ObservableObject {
+@@ -1761,6 +1766,10 @@ final class QemuRunner: ObservableObject {
                      if line.isEmpty { continue }
 
                      HuskLog.log("guest", line)
