@@ -1,0 +1,120 @@
+name: Publish KFN Droid alpha6 to Sileo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kfn-droid/publish-alpha6.request"
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: kfn-package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out the exact release request
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Verify release request and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fxq 'KFN Droid 0.1.0~alpha6' kfn-droid/publish-alpha6.request
+          grep -Fxq 'VERSION = "0.1.0~alpha6"' kfn-droid/package_rootless.py
+          test -s kfn-droid/husk-3.4-alpha6.patch
+          test -s kfn-droid/build_alpha6.sh
+          bash -n kfn-droid/build_alpha6.sh
+          python3 -m unittest discover -s kfn-droid -v
+
+      - name: Download signed packages from pinned passing alpha6 build
+        uses: actions/download-artifact@v4
+        with:
+          repository: ${{ github.repository }}
+          run-id: 48436984080
+          github-token: ${{ github.token }}
+          name: KFN-Droid-rootless-alpha6
+          path: ${{ runner.temp }}/kfn-droid-alpha6
+
+      - name: Verify build provenance and Debian packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/48436984080")"
+          test "$(jq -r .head_sha <<< "$run")" = ad71b7a50cb8c02d397397ddaadade0fe1ef7864
+          test "$(jq -r .status <<< "$run")" = completed
+          test "$(jq -r .conclusion <<< "$run")" = success
+          debdir="$RUNNER_TEMP/kfn-droid-alpha6"
+          test -s "$debdir/KFN-Droid-alpha6-source.tar.gz"
+          test -s "$debdir/kfn-droid-audit.txt"
+          count="$(find "$debdir" -maxdepth 1 -name '*.deb' | wc -l | tr -d ' ')"
+          test "$count" = 5
+          for id in com.kfn.droid com.kfn.droid.runtime1 com.kfn.droid.runtime2 com.kfn.droid.runtime3 com.kfn.droid.runtime4; do
+            deb="$debdir/${id}_0.1.0~alpha6_iphoneos-arm64.deb"
+            test -s "$deb"
+            test "$(dpkg-deb -f "$deb" Package)" = "$id"
+            test "$(dpkg-deb -f "$deb" Version)" = '0.1.0~alpha6'
+            test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm64
+            dpkg-deb --info "$deb" >/dev/null
+          done
+
+      - name: Stage packages and verify Sileo index
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v dpkg-scanpackages >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y dpkg-dev
+          fi
+          mkdir -p docs/debs
+          cp "$RUNNER_TEMP/kfn-droid-alpha6/"*.deb docs/debs/
+          python3 scripts/update_apt.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          docs=Path("docs")
+          stanzas=[]
+          for block in (docs/"Packages").read_text().split("\n\n"):
+              if not block.strip():
+                  continue
+              stanzas.append(dict(line.split(": ", 1) for line in block.splitlines() if ": " in line))
+          for pkg in ["com.kfn.droid", *(f"com.kfn.droid.runtime{i}" for i in range(1,5))]:
+              entries=[s for s in stanzas if s.get("Package")==pkg and s.get("Version")=="0.1.0~alpha6"]
+              if len(entries)!=1:
+                  raise SystemExit(f"Expected one alpha6 index entry for {pkg}, found {len(entries)}")
+              entry=entries[0]
+              fn=docs/entry["Filename"].removeprefix("./")
+              if not fn.is_file():
+                  raise SystemExit(f"Missing indexed package: {fn}")
+              size=int(entry["Size"])
+              if fn.stat().st_size!=size:
+                  raise SystemExit(f"Index size mismatch: {fn}")
+              if hashlib.sha256(fn.read_bytes()).hexdigest()!=entry["SHA256"]:
+                  raise SystemExit(f"Index digest mismatch: {fn}")
+          print("Verified all five alpha6 APT entries, files, lengths, and checksums.")
+          PY
+
+      - name: Publish only alpha6 packages and shared repository metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/debs/com.kfn.droid*alpha6* docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish KFN Droid 0.1.0~alpha6 to Sileo"
+            git fetch origin main
+            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+            git push origin HEAD:main
+          fi
