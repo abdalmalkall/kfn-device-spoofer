@@ -55,18 +55,23 @@ jobs:
           test "$(jq -r .head_sha <<< "$run")" = ad71b7a50cb8c02d397397ddaadade0fe1ef7864
           test "$(jq -r .status <<< "$run")" = completed
           test "$(jq -r .conclusion <<< "$run")" = success
-          debdir="$RUNNER_TEMP/kfn-droid-alpha6"
-          test -s "$debdir/KFN-Droid-alpha6-source.tar.gz"
-          test -s "$debdir/kfn-droid-audit.txt"
-          count="$(find "$debdir" -maxdepth 1 -name '*.deb' | wc -l | tr -d ' ')"
+          src="$RUNNER_TEMP/kfn-droid-alpha6"
+          dest="$RUNNER_TEMP/verified-alpha6"
+          mkdir -p "$dest"
+          echo "Downloaded artifact file layout:"
+          find "$src" -type f -printf '%P\n' | sort
+          test "$(find "$src" -type f -name 'KFN-Droid-alpha6-source.tar.gz' | wc -l | tr -d ' ')" = 1
+          test "$(find "$src" -type f -name 'kfn-droid-audit.txt' | wc -l | tr -d ' ')" = 1
+          count="$(find "$src" -type f -name '*.deb' | wc -l | tr -d ' ')"
           test "$count" = 5
           for id in com.kfn.droid com.kfn.droid.runtime1 com.kfn.droid.runtime2 com.kfn.droid.runtime3 com.kfn.droid.runtime4; do
-            deb="$debdir/${id}_0.1.0~alpha6_iphoneos-arm64.deb"
-            test -s "$deb"
+            deb="$(find "$src" -type f -name "${id}_0.1.0~alpha6_iphoneos-arm64.deb" -print -quit)"
+            test -n "$deb" && test -s "$deb"
             test "$(dpkg-deb -f "$deb" Package)" = "$id"
             test "$(dpkg-deb -f "$deb" Version)" = '0.1.0~alpha6'
             test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm64
             dpkg-deb --info "$deb" >/dev/null
+            cp "$deb" "$dest/"
           done
 
       - name: Stage packages and verify Sileo index
@@ -78,7 +83,7 @@ jobs:
             sudo apt-get install -y dpkg-dev
           fi
           mkdir -p docs/debs
-          cp "$RUNNER_TEMP/kfn-droid-alpha6/"*.deb docs/debs/
+          cp "$RUNNER_TEMP/verified-alpha6/"*.deb docs/debs/
           python3 scripts/update_apt.py
           python3 - <<'PY'
           from pathlib import Path
