@@ -1,5 +1,4 @@
-/* KFN Droid: Arabic translation of all 433 Husk 3.4 reference keys.
-   Format placeholders are audited against the source. */
+/* KFN Droid Arabic strings: 433 upstream keys and 57 project-specific keys. */
 
 "%@ and more, running on your iPhone with Husk." = "%@ والمزيد يعملون على آيفونك عبر KFN Droid.";
 "%@ free on this device." = "المساحة المتاحة على هذا الجهاز: %@.";
