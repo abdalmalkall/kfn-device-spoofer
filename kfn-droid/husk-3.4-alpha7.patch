@@ -1,0 +1,1901 @@
+diff --git a/src/app/Husk/AppIcon.swift b/src/app/Husk/AppIcon.swift
+index 236adb3..0140d00 100644
+--- a/src/app/Husk/AppIcon.swift
++++ b/src/app/Husk/AppIcon.swift
+@@ -14,9 +14,14 @@ final class IconCache: @unchecked Sendable {
+     static let shared = IconCache()
+
+     private let cache = NSCache<NSString, UIImage>()
+-    private let queue = DispatchQueue(label: "husk.icons", qos: .userInitiated, attributes: .concurrent)
++    private let queue = DispatchQueue(label: "husk.icons", qos: .userInitiated)
+
+-    private init() { cache.countLimit = 400 }
++    private init() {
++        cache.countLimit = KFNGuestDisplay.constrainedMemory ? 96 : 400
++        cache.totalCostLimit = (KFNGuestDisplay.constrainedMemory ? 8 : 32) * 1024 * 1024
++    }
++
++    func clear() { cache.removeAllObjects() }
+
+     /// When the file last changed: part of the key, so an icon drawn again replaces the old one.
+     static func stamp(_ path: String?) -> TimeInterval {
+@@ -37,8 +42,14 @@ final class IconCache: @unchecked Sendable {
+         if let hit = cache.object(forKey: k) { return hit }
+         return await withCheckedContinuation { done in
+             queue.async {
+-                let image = Self.decode(path, pixels: pixels)
+-                if let image { self.cache.setObject(image, forKey: k) }
++                if let cached = self.cache.object(forKey: k) {
++                    done.resume(returning: cached)
++                    return
++                }
++                let image = autoreleasepool { Self.decode(path, pixels: pixels) }
++                if let image, let pixels = image.cgImage {
++                    self.cache.setObject(image, forKey: k, cost: pixels.bytesPerRow * pixels.height)
++                }
+                 done.resume(returning: image)
+             }
+         }
+diff --git a/src/app/Husk/BootScreen.swift b/src/app/Husk/BootScreen.swift
+index 8a0bd2e..a6a7767 100644
+--- a/src/app/Husk/BootScreen.swift
++++ b/src/app/Husk/BootScreen.swift
+@@ -15,34 +15,12 @@ struct BootScreen: View {
+     @ObservedObject private var runner = QemuRunner.shared
+     @ObservedObject private var host = AndroidHost.shared
+
+-    @State private var phrase = 0
+     @State private var began = Date()
+     @State private var now = Date()
+-    @State private var pulse = false
+     /// When bootProgress last moved, so the bar can creep between milestones.
+     @State private var lastStep = Date()
+
+-    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+-    private let rotate = Timer.publish(every: 3.4, on: .main, in: .common).autoconnect()
+-
+-    /// Said in order, not at random: the first two land while someone is still
+-    /// looking at the screen, and the jokes should not repeat before the
+-    /// information does.
+-    private static let phrases = [
+-        "Prepare for awesomeness",
+-        "Waking Android up",
+-        "Teaching an iPhone to speak Android",
+-        "This is a whole operating system — be patient",
+-        "App by Levi",
+-        "Star the repo if you like this sort of thing",
+-        "Translating arm64, one block at a time",
+-        "No, it has not frozen",
+-        "Unpacking the guest",
+-        "Almost worth the wait",
+-        "Negotiating with the JIT",
+-        "Nearly there",
+-    ]
+-
++    private let tick = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
+     var body: some View {
+         ZStack {
+             Theme.bg.ignoresSafeArea()
+@@ -51,12 +29,6 @@ struct BootScreen: View {
+                 Spacer()
+
+                 HuskMark(size: 96)
+-                    .shadow(color: Theme.accent.opacity(pulse ? 0.45 : 0.15),
+-                            radius: pulse ? 34 : 18, y: 10)
+-                    .animation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true),
+-                               value: pulse)
+-                    .onAppear { pulse = true }
+-
+                 Text("HUSK")
+                     .font(.system(size: 22, weight: .semibold))
+                     .tracking(9)
+@@ -64,18 +36,6 @@ struct BootScreen: View {
+                     .padding(.leading, 9)
+                     .padding(.top, 18)
+
+-                // The line that talks. Keyed on the index so each one fades
+-                // into the next rather than snapping.
+-                Text(Self.phrases[phrase % Self.phrases.count])
+-                    .font(.system(size: 15))
+-                    .foregroundStyle(Theme.textDim)
+-                    .multilineTextAlignment(.center)
+-                    .frame(height: 42)
+-                    .padding(.horizontal, 30)
+-                    .id(phrase)
+-                    .transition(.opacity)
+-                    .padding(.top, 10)
+-
+                 progress
+                     .padding(.horizontal, 44)
+                     .padding(.top, 6)
+@@ -104,9 +64,6 @@ struct BootScreen: View {
+         }
+         .onReceive(tick) { now = $0 }
+         .onChange(of: runner.bootProgress) { _ in lastStep = Date() }
+-        .onReceive(rotate) { _ in
+-            withAnimation(.easeInOut(duration: 0.45)) { phrase += 1 }
+-        }
+         .animation(.easeInOut(duration: 0.3), value: now.timeIntervalSince(began) > 8)
+     }
+
+diff --git a/src/app/Husk/ContentView.swift b/src/app/Husk/ContentView.swift
+index 9dfdeb1..d8ad0e4 100644
+--- a/src/app/Husk/ContentView.swift
++++ b/src/app/Husk/ContentView.swift
+@@ -37,7 +37,6 @@ struct ContentView: View {
+     @ObservedObject private var massTest = MassTest.shared
+     @ObservedObject private var updates = AppUpdates.shared
+     @State private var showWhatsNew = false
+-    @AppStorage(Holiday.key) private var holiday = true
+
+     var body: some View {
+         ZStack {
+@@ -69,11 +68,6 @@ struct ContentView: View {
+             }
+             .opacity(showGuestScreen && started && runner.isRunning ? 0 : 1)
+
+-            // Christmas: snow over the tabs (never over Android or an app's window, which come after it)
+-            if holiday && Holiday.inSeason && !(showGuestScreen && started && runner.isRunning) {
+-                Snowfall().ignoresSafeArea()
+-            }
+-
+             // Multitasking: an app in a window over everything else in Husk (AppWindows.swift).
+             AppWindowLayer()
+                 .ignoresSafeArea(.keyboard)
+@@ -99,6 +93,7 @@ struct ContentView: View {
+
+             if started && runner.isRunning {
+                 GuestScreenView(showLogs: $showLogs,
++                                softwareVisible: showGuestScreen && scenePhase == .active,
+                                 chromeHidden: false,
+                                 onBack: { showGuestScreen = false })
+                     .opacity(showGuestScreen ? 1 : 0)
+@@ -199,7 +194,10 @@ struct ContentView: View {
+         .sheet(isPresented: $jit.showSetup) { JITSetupFlow() }
+         // The built-in helper attaches while Husk stays in the foreground, so
+         // there is no relaunch to trigger the region claim below; this is it.
+-        .onChange(of: jit.attachGeneration) { _ in evaluate() }
++        .onChange(of: jit.attachGeneration) { _ in
++            JITBootstrap.prewarm()
++            evaluate()
++        }
+         // Asking rather than downloading. Two gigabytes over someone's cellular
+         // connection is not a decision to make on their behalf.
+         .alert(guest.update.title, isPresented: Binding(
+@@ -228,6 +226,11 @@ struct ContentView: View {
+             // StikDebug relaunches Husk after attaching, so returning to the
+             // foreground is the moment worth re-checking, not first launch.
+             if phase == .active { evaluate() }
++            if phase == .background { guest.pauseImageDownload() }
++        }
++        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
++            IconCache.shared.clear()
++            guest.noteMemoryWarning()
+         }
+     }
+
+@@ -255,39 +258,8 @@ struct ContentView: View {
+         jit.enableAtLaunchIfAsked()
+         if !started { guest.refresh() }
+         if AutoStart.readyAtLaunch == nil { AutoStart.readyAtLaunch = guest.state == .ready }
+-        HuskBridgeFS.shared.prepare()
+-
+-        // What is installed is compared against the release by digest, not by
+-        // version name -- see GuestManifest. Deliberately not awaited: it is a
+-        // network round trip, and nothing on this screen should wait for it.
+-        Task { await guest.checkForUpdates() }
+-
+-        if !JITBootstrap.ready {
+-            HuskLog.log("ui", "no JIT yet; waiting for a debugger")
+-            return
+-        }
+-
+-        // Claim the JIT region now, on the first foreground pass after the debugger
+-        // attaches, while it is still running. Waiting for the Start button means
+-        // iOS has often suspended the debugger, causing unserviced brk freezes.
+-        // After the first call this is a no-op, and on success it also detaches the debugger.
+-        JITBootstrap.prewarm()
+-
+-        // Start on launch, when that is what was asked for.
+-        //
+-        // This deliberately did nothing for a long time, and the reason was
+-        // sound: booting takes minutes and its cost depends on choices made
+-        // before it starts, so it should not be a side effect of opening the
+-        // app. But the setup flow now asks the question outright, and someone
+-        // who answered yes has made the decision -- continuing to ignore it
+-        // just means every launch begins by pressing Start.
+-        //
+-        // Only when Android was already installed as Husk opened (#75, #128): evaluate() runs on every return to the foreground,
+-        // so an image that finished downloading in this run would otherwise start the moment Husk came back -- with a debugger
+-        // that iOS may have suspended hours into the download, whose unanswered trap ends Husk. And not again after a start
+-        // that Husk did not survive, or every launch would end the same way.
+         guard Onboarding.autoStart, !started, guest.state == .ready,
+-              !showOnboarding else { return }
++              !showOnboarding, JITBootstrap.availableForUserAction else { return }
+         guard AutoStart.readyAtLaunch == true else {
+             HuskLog.log("ui", "Android was installed in this run; not starting it on its own (press Start)")
+             return
+@@ -413,6 +385,7 @@ struct GuestScreenView: View {
+     @Binding var showLogs: Bool
+     /// True while another tab is covering this one, so the guest's own controls
+     /// are not drawn on top of a settings list.
++    var softwareVisible = true
+     var chromeHidden = false
+     let onBack: () -> Void
+     @State private var keyboard = false
+@@ -428,7 +401,7 @@ struct GuestScreenView: View {
+                         // Keep the ANGLE layer mounted for the lifetime of the guest.
+                         HuskGLScreen().allowsHitTesting(runner.displayKind == .gl)
+                     }
+-                    if runner.displayKind == .software {
++                    if runner.displayKind == .software && softwareVisible {
+                         GeometryReader { geometry in
+                             Group {
+                                 if KFNGuestDisplay.constrainedMemory { KFNCPUDisplay() }
+@@ -569,7 +542,7 @@ struct LogView: View {
+     @Environment(\.dismiss) private var dismiss
+     @State private var lines: [String] = []
+     @State private var showShare = false
+-    private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
++    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+     var body: some View {
+         NavigationStack {
+@@ -588,7 +561,9 @@ struct LogView: View {
+                     .padding(.horizontal, 8)
+                 }
+                 .onReceive(tick) { _ in
+-                    lines = HuskLog.recentLines(800)
++                    let latest = HuskLog.recentLines(800)
++                    guard latest != lines else { return }
++                    lines = latest
+                     if let last = lines.indices.last {
+                         proxy.scrollTo(last, anchor: .bottom)
+                     }
+diff --git a/src/app/Husk/Downloads.swift b/src/app/Husk/Downloads.swift
+index 5cbd2b5..94adc58 100644
+--- a/src/app/Husk/Downloads.swift
++++ b/src/app/Husk/Downloads.swift
+@@ -60,7 +60,7 @@ final class Downloads: ObservableObject {
+
+     nonisolated static let sessionID = "com.husk.downloads"
+     /// How many files at once.
+-    private static let parallel = 4
++    private static let parallel = KFNGuestDisplay.constrainedMemory ? 1 : 4
+
+     private let background: URLSession
+     private let backgroundDelegate = BackgroundDownloadDelegate()
+@@ -176,7 +176,9 @@ final class Downloads: ObservableObject {
+         guard let i = jobs.firstIndex(where: { $0.id == id }) else { return }
+         jobs[i].paused = true
+         save()
+-        DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        if !KFNGuestDisplay.constrainedMemory {
++            DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        }
+         for (key, task) in directRunning where key.hasPrefix(id.uuidString) { task.cancel() }
+         background.getAllTasks { tasks in for t in tasks where TaskTag(t.taskDescription)?.job == id { t.cancel() } }
+         handedOff = handedOff.filter { !$0.hasPrefix(id.uuidString) }
+@@ -204,7 +206,9 @@ final class Downloads: ObservableObject {
+         background.getAllTasks { tasks in for t in tasks where TaskTag(t.taskDescription)?.job == id { t.cancel() } }
+         jobs.removeAll { $0.id == id }
+         save()
+-        DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        if !KFNGuestDisplay.constrainedMemory {
++            DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        }
+         LiveDownload.update(jobs: jobs, speed: speed)
+     }
+
+@@ -220,7 +224,9 @@ final class Downloads: ObservableObject {
+     /// Start files until `parallel` are running: Husk's own requests while it is awake, nothing new while it is not (what was handed
+     /// to the background session carries on there).
+     private func pump() {
+-        DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        if !KFNGuestDisplay.constrainedMemory {
++            DownloadKeepAlive.shared.set(jobs.contains { !$0.complete && !$0.paused })
++        }
+         guard awake else { return }
+         for job in jobs where !job.paused {
+             for f in job.files where !f.done && f.error == nil {
+@@ -626,13 +632,18 @@ final class DirectDownloadDelegate: NSObject, URLSessionDataDelegate {
+ /// The background session's delegate. A finished task's file has to be dealt with before this callback returns (iOS deletes it
+ /// after): it is the rest of the file from the tag's offset, so it is appended to the .part (or becomes it, from the start).
+ final class BackgroundDownloadDelegate: NSObject, URLSessionDownloadDelegate {
++    private var lastReport: [Int: TimeInterval] = [:]
+     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+         guard let tag = TaskTag(downloadTask.taskDescription) else { return }
++        let now = ProcessInfo.processInfo.systemUptime
++        guard now - (lastReport[downloadTask.taskIdentifier] ?? 0) >= 0.5 else { return }
++        lastReport[downloadTask.taskIdentifier] = now
+         let received = tag.offset + totalBytesWritten, expected = totalBytesExpectedToWrite > 0 ? tag.offset + totalBytesExpectedToWrite : 0
+         Task { @MainActor in Downloads.shared.progressed(tag, received: received, expected: expected) }
+     }
+
+     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
++        lastReport.removeValue(forKey: downloadTask.taskIdentifier)
+         guard let tag = TaskTag(downloadTask.taskDescription), let dest = Downloads.destination(tag.kind, tag.path) else { return }
+         let part = Downloads.partURL(dest)
+         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+@@ -664,6 +675,7 @@ final class BackgroundDownloadDelegate: NSObject, URLSessionDownloadDelegate {
+     }
+
+     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
++        lastReport.removeValue(forKey: task.taskIdentifier)
+         guard let error, let tag = TaskTag(task.taskDescription) else { return }
+         let ns = error as NSError
+         let cancelled = ns.code == NSURLErrorCancelled
+diff --git a/src/app/Husk/GuestImage.swift b/src/app/Husk/GuestImage.swift
+index dd3ff79..9d31865 100644
+--- a/src/app/Husk/GuestImage.swift
++++ b/src/app/Husk/GuestImage.swift
+@@ -220,41 +220,18 @@ final class GuestImage: ObservableObject {
+     /// wrong: a stamp that outlived the files it described, and an asset
+     /// published under a new name carrying the old bytes.
+     func checkForUpdates() async {
+-        guard let m = await GuestManifest.fetch() else { return }
+-        manifest = m
+-        snapshotPinsToRecord = m.snapshot
+-
+-        let haveImage = FileManager.default.fileExists(atPath: diskPath)
+-
+-        // An install from before digests were recorded has the image but no
+-        // record of what it hashed to, which is indistinguishable from having
+-        // the wrong one. Hash it once instead of assuming the worst -- assuming
+-        // costs the person a three-gigabyte download of what they already have.
+-        if haveImage, installedImageDigest == nil {
+-            let path = diskPath
+-            let digest = await Task.detached(priority: .utility) {
+-                DigestWriter.ofFile(at: path)
+-            }.value
+-            if let digest {
+-                try? digest.write(toFile: imageDigestPath, atomically: true, encoding: .utf8)
+-                HuskLog.log("guest", "hashed the existing image: \(digest.prefix(12))…")
+-            }
+-        }
+-
+-        // Not downloaded is not out of date: someone who only plays games in the Translation Layer never asked for Android,
+-        // and the Android page's Download button is where it starts.
+-        guard haveImage else {
+-            HuskLog.log("guest", "no Android image installed; not offering an update")
+-            update = .none
+-            return
+-        }
+-        if installedImageDigest != m.image.sha256 {
+-            HuskLog.log("guest", "image differs: have "
+-                      + "\(installedImageDigest?.prefix(12) ?? "nothing"), "
+-                      + "release has \(m.image.sha256.prefix(12))")
+-            offer(.image(bytes: m.image.size + (Self.wantsSnapshot ? m.snapshot.size : 0)), release: m.image.sha256)
++        guard !checkedManifest else { return }
++        checkedManifest = true
++        guard let m = await GuestManifest.fetch() else {
++            checkedManifest = false
+             return
+         }
++        manifest = m
++        snapshotPinsToRecord = m.snapshot
++        // System updates must never replace a working disk. QEMU can modify its
++        // backing image, so rehashing an installed disk cannot identify its release.
++        guard state == .ready, installedImageDigest == m.image.sha256,
++              !FileManager.default.fileExists(atPath: userdataPath) else { return }
+         if Self.wantsSnapshot,
+            (!hasShippedSnapshot || installedSnapshotDigest != m.snapshot.sha256) {
+             HuskLog.log("guest", "snapshot differs: have "
+@@ -290,7 +267,7 @@ final class GuestImage: ObservableObject {
+     /// Take whatever the update prompt offered.
+     func applyUpdate() {
+         switch update {
+-        case .image:    update = .none; download()
++        case .image:    update = .none
+         case .snapshot: update = .none; downloadSnapshotNow()
+         case .none:     break
+         }
+@@ -307,7 +284,51 @@ final class GuestImage: ObservableObject {
+         Bundle.main.bundleURL.appendingPathComponent("edk2-aarch64-code.fd").path
+     }
+
+-    private var task: URLSessionDownloadTask?
++    private var imageTransfer: KFNImageTransfer?
++    private var downloadID: UUID?
++    private var lastDownloadCheckpoint = Date.distantPast
++    private var checkedManifest = false
++    @Published private(set) var downloadStage = "Idle"
++    @Published private(set) var downloadMemoryWarning: String?
++    var previousDownloadStage: String? { lastRunDownloadStage }
++    private let lastRunDownloadStage = UserDefaults.standard.string(forKey: "kfn.android.downloadStage")
++
++    nonisolated private var transferDirectory: URL {
++        documents.appendingPathComponent("AndroidImageTransfer", isDirectory: true)
++    }
++
++    nonisolated private var partialImage: URL {
++        transferDirectory.appendingPathComponent("system.qcow2.partial")
++    }
++
++    var partialBytes: Int64 { KFNImageTransfer.fileSize(partialImage) }
++
++    var freeDownloadStorage: Int64? { try? Self.availableStorage(at: documents) }
++
++    nonisolated private static func availableStorage(at url: URL) throws -> Int64 {
++        let attributes = try FileManager.default.attributesOfFileSystem(forPath: url.path)
++        guard let free = attributes[.systemFreeSize] as? NSNumber else {
++            throw KFNImageTransfer.Failure("Could not measure available storage on the Android volume.")
++        }
++        return free.int64Value
++    }
++
++    func noteMemoryWarning() {
++        guard imageTransfer != nil else { return }
++        downloadMemoryWarning = "iOS emitted a memory warning during \(downloadStage)."
++        recordDownloadStage(downloadStage, bytes: partialBytes, force: true)
++    }
++
++    private func recordDownloadStage(_ stage: String, bytes: Int64, force: Bool = false) {
++        if downloadStage != stage { downloadStage = stage }
++        let now = Date()
++        guard force || now.timeIntervalSince(lastDownloadCheckpoint) >= 10 else { return }
++        lastDownloadCheckpoint = now
++        let headroom = Int(husk_ios_available_memory() / (1024 * 1024))
++        let checkpoint = "\(stage) · \(bytes) bytes on disk · \(headroom) MiB iOS headroom"
++        UserDefaults.standard.set(checkpoint, forKey: "kfn.android.downloadStage")
++        HuskLog.log("guest", checkpoint)
++    }
+
+     /// Bump whenever the set or order of virtio devices in the Phase 1 command
+     /// line changes. Any change renumbers the PCI bus and invalidates recorded
+@@ -395,6 +416,8 @@ final class GuestImage: ObservableObject {
+     /// Delete Android's files (#123: people who only use the translation layer). Returns the bytes freed.
+     @discardableResult
+     func removeAll() -> Int64 {
++        guard imageTransfer == nil, fetcher == nil else { return 0 }
++        if case .installing = state { return 0 }
+         let freed = androidBytes
+         for path in androidFiles { try? FileManager.default.removeItem(atPath: path) }
+         HuskLog.log("guest", "removed Android's files (\(freed / 1_048_576) MiB); the next start downloads them again")
+@@ -411,23 +434,9 @@ final class GuestImage: ObservableObject {
+             state = .missing
+             return
+         }
+-        // Validate every time, not just after downloading: a previous run may have
+-        // installed a corrupt file before this check existed, and the symptom of
+-        // that ("Image is not in qcow2 format") points at QEMU rather than here.
+-        // A valid image of the wrong version is still the wrong image.
+-        let installed = try? String(contentsOfFile: versionStampPath, encoding: .utf8)
+-        if installed != Self.imageVersion {
+-            HuskLog.log("guest", "installed guest is \(installed ?? "unversioned"), "
+-                               + "need \(Self.imageVersion); re-downloading")
+-            try? FileManager.default.removeItem(atPath: diskPath)
+-            state = .missing
+-            return
+-        }
+-
+         let check = Self.validate(path: diskPath)
+         if let why = check.problem {
+-            HuskLog.log("guest", "existing guest disk is INVALID (\(why)); removing it")
+-            try? FileManager.default.removeItem(atPath: diskPath)
++            HuskLog.log("guest", "existing guest disk failed header validation: \(why)")
+             state = .failed("The runtime on disk is not a valid image (\(why)). Tap to retry.")
+         } else {
+             HuskLog.log("guest", "guest disk present and valid: \(check.size ?? 0) bytes")
+@@ -440,52 +449,9 @@ final class GuestImage: ObservableObject {
+     /// The firmware itself ships raw in the app bundle. It is 64 MiB, but almost
+     /// entirely zeros, so the IPA's own zip compresses it to about a megabyte --
+     /// cheaper than carrying a decompressor for it.
+-    /// Remove what the previous guest architecture left in Documents.
+-    ///
+-    /// The Waydroid disk grew to over 4 GB once Android had been written into it
+-    /// and is now dead weight on the user's phone. Its diagnostics file is worse
+-    /// than dead: the bridge still folds it into the log every poll, replaying
+-    /// Debian and Waydroid text long after either existed, which reads exactly
+-    /// like a live guest saying the wrong thing.
+-    private func cleanUpPreviousGuest() {
+-        let fm = FileManager.default
+-        let stale = ["husk-guest.qcow2", "husk-guest.version",
+-                     "edk2-vars.fd", "edk2-vars.fd.layout",
+-                     "share/diagnostics.txt"]
+-        var freed: Int64 = 0
+-        for name in stale {
+-            let path = documents.appendingPathComponent(name).path
+-            guard fm.fileExists(atPath: path) else { continue }
+-            let size = ((try? fm.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0
+-            try? fm.removeItem(atPath: path)
+-            freed += size
+-        }
+-        if freed > 0 {
+-            HuskLog.log("guest", "removed \(freed / (1024 * 1024)) MiB left by the previous "
+-                               + "guest (Debian/Waydroid)")
+-        }
+-    }
+-
+     func prepareFirmware() throws {
+-        cleanUpPreviousGuest()
+         let fm = FileManager.default
+-        // The UEFI variable store records boot entries as PCI device paths. Adding
+-        // or removing a virtio device renumbers the bus, so entries written under a
+-        // previous device layout stop resolving -- and the firmware then falls
+-        // through to PXE and drops to the EFI Shell instead of booting the disk.
+-        // The symptom looks nothing like its cause, so the store is stamped with a
+-        // signature of the layout and rebuilt whenever that changes.
+-        let stamp = URL(fileURLWithPath: varsPath + ".layout")
+-        let current = Self.deviceLayoutSignature
+-        let previous = try? String(contentsOf: stamp, encoding: .utf8)
+-
+-        if !fm.fileExists(atPath: varsPath) || previous != current {
+-            if previous != nil, previous != current {
+-                HuskLog.log("guest", "device layout changed (\(previous ?? "?") -> \(current)); "
+-                                   + "resetting the UEFI variable store so it re-discovers the disk")
+-            } else {
+-                HuskLog.log("guest", "staging UEFI variable store")
+-            }
++        if !fm.fileExists(atPath: varsPath) {
+             // Seeded from the image's own variable store rather than created
+             // blank. It already holds the boot entry for this Android build,
+             // which saves the firmware a discovery pass -- and if our PCI layout
+@@ -497,50 +463,14 @@ final class GuestImage: ObservableObject {
+                 throw NSError(domain: "husk", code: 2, userInfo: [
+                     NSLocalizedDescriptionKey: "lineage-efi-vars-seed.fd missing from the app bundle"])
+             }
+-            try? fm.removeItem(atPath: varsPath)
+             try fm.copyItem(atPath: seed, toPath: varsPath)
+-            try current.write(to: stamp, atomically: true, encoding: .utf8)
++            try Self.deviceLayoutSignature.write(toFile: varsPath + ".layout",
++                                                 atomically: true, encoding: .utf8)
+         }
+
+-        // Userdata. Empty on arrival -- 16 GiB virtual, 192 KB on disk -- and
+-        // written by Android from its first boot onward, so it is copied out of
+-        // the read-only bundle once and then left alone. Deliberately NOT tied
+-        // to the device layout signature: that changes for reasons that have
+-        // nothing to do with /data, and resetting it factory-resets the guest.
+-        //
+-        // It has its own version instead, bumped only when userdata is known to
+-        // be unusable. It is at v2 because a kernel panic killed the guest
+-        // partway through building /data, and what it left behind made Android
+-        // reboot into recovery on every subsequent start
+-        // ("init_user0_failed"). Nothing short of a clean partition fixes that.
++        // An existing userdata disk belongs to the user even if its stamp is missing.
+         let seedStamp = URL(fileURLWithPath: userdataPath + ".seed")
+-        // v3: the guest image changed, so userdata built against the old /system --
+-        // including a multi-gigabyte snapshot of it -- has to go.
+         let seedVersion = Self.userdataSeedVersion
+-        let seededWith = try? String(contentsOf: seedStamp, encoding: .utf8)
+-        if fm.fileExists(atPath: userdataPath), seededWith != seedVersion {
+-            if hasShippedSnapshot {
+-                // Snapshot installs use the same userdata disk but historically
+-                // did not write this seed stamp. Repair the stamp instead of
+-                // replacing a valid, downloaded snapshot with an empty disk.
+-                try seedVersion.write(to: seedStamp, atomically: true, encoding: .utf8)
+-                HuskLog.log("guest", "preserving installed snapshot and repairing its "
+-                                   + "userdata seed stamp")
+-            } else {
+-                // Check for the replacement before deleting existing data. A
+-                // missing resource must not turn an upgrade into a missing disk.
+-                guard let seed = Bundle.main.path(forResource: "lineage-vdb-seed", ofType: "qcow2") else {
+-                    throw NSError(domain: "husk", code: 3, userInfo: [
+-                        NSLocalizedDescriptionKey: "lineage-vdb-seed.qcow2 missing from the app bundle"])
+-                }
+-                HuskLog.log("guest", "userdata seed \(seededWith ?? "unversioned") -> \(seedVersion); "
+-                                   + "starting from a clean partition")
+-                try? fm.removeItem(atPath: userdataPath)
+-                try fm.copyItem(atPath: seed, toPath: userdataPath)
+-                try seedVersion.write(to: seedStamp, atomically: true, encoding: .utf8)
+-                HuskLog.log("guest", "userdata disk staged to Documents")
+-            }
+-        }
+         if !fm.fileExists(atPath: userdataPath) {
+             guard let seed = Bundle.main.path(forResource: "lineage-vdb-seed", ofType: "qcow2") else {
+                 throw NSError(domain: "husk", code: 3, userInfo: [
+@@ -599,29 +529,90 @@ final class GuestImage: ObservableObject {
+     }
+
+     func download() {
+-        if case .downloading = state { return }
++        guard imageTransfer == nil, fetcher == nil, !QemuRunner.shared.isRunning else { return }
+         if case .installing = state { return }
++        if Self.validate(path: diskPath).problem == nil {
++            state = .ready
++            return
++        }
++
+         do {
+             try verifyContainerAccess()
++            var directory = transferDirectory
++            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
++            var values = URLResourceValues()
++            values.isExcludedFromBackup = true
++            try? directory.setResourceValues(values)
+         } catch {
+-            let reason = error as NSError
+-            failed("\(reason.localizedDescription) [\(reason.domain) \(reason.code)]")
++            failed(Self.describe(error))
+             return
+         }
+
+         let expected = manifest?.image ?? Self.pinnedImage
+-        let url = manifest?.imageURL ?? Self.imageURL
+-        state = .downloading(progress: 0, received: 0, total: expected.size)
+-        HuskLog.log("guest", "downloading \(expected.size) bytes from \(url.absoluteString)")
+-
+-        let delegate = DownloadDelegate(owner: self, expected: expected)
+-        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+-        task = session.downloadTask(with: url)
+-        task?.resume()
++        let image = KFNImageTransfer.Image(url: manifest?.imageURL ?? Self.imageURL,
++                                           sha256: expected.sha256, size: expected.size)
++        let file = partialImage
++        let volume = documents
++        state = .downloading(progress: 0, received: 0, total: image.size)
++        recordDownloadStage("Preparing image download", bytes: partialBytes, force: true)
++        let id = UUID()
++        downloadID = id
++        let transfer = KFNImageTransfer(image: image, file: file, available: {
++            try Self.availableStorage(at: volume)
++        }, progress: { [weak self] received, total, stage in
++            Task { @MainActor in
++                guard let self, self.downloadID == id,
++                      self.downloadStage != "Pausing image download" else { return }
++                self.recordDownloadStage(stage, bytes: received)
++                if stage == "Validating QCOW2 and SHA-256" { self.state = .installing }
++                else { self.progressed(received: received, total: total) }
++            }
++        }, validate: { url in
++            let check = Self.validate(path: url.path)
++            if let problem = check.problem { throw KFNImageTransfer.Failure(problem) }
++            guard check.size == image.size else {
++                throw KFNImageTransfer.Failure("Image size differs from the release manifest.")
++            }
++            guard let digest = DigestWriter.ofFile(at: url.path) else {
++                throw KFNImageTransfer.Failure("Could not read the full image to verify SHA-256.")
++            }
++            guard digest == image.sha256 else {
++                throw KFNImageTransfer.Failure("Image SHA-256 mismatch. Expected \(image.sha256), received \(digest).")
++            }
++        }, completion: { [weak self] result in
++            Task { @MainActor in
++                guard let self, self.downloadID == id else { return }
++                self.downloadID = nil
++                self.imageTransfer = nil
++                switch result {
++                case .success(let url):
++                    self.installVerifiedImage(url, image: image)
++                case .failure(let error):
++                    let reason = error as NSError
++                    if reason.domain == NSURLErrorDomain && reason.code == NSURLErrorCancelled {
++                        self.state = .missing
++                        self.recordDownloadStage("Download paused", bytes: self.partialBytes, force: true)
++                    } else {
++                        self.failed(Self.describe(error))
++                    }
++                }
++            }
++        })
++        imageTransfer = transfer
++        transfer.start()
+     }
+
+-    fileprivate func isCurrentDownload(_ download: URLSessionTask) -> Bool {
+-        task === download
++    func pauseImageDownload() {
++        guard let imageTransfer, case .downloading = state else { return }
++        recordDownloadStage("Pausing image download", bytes: partialBytes, force: true)
++        imageTransfer.pause()
++    }
++
++    nonisolated private static func describe(_ error: Error) -> String {
++        let reason = error as NSError
++        let underlying = (reason.userInfo[NSUnderlyingErrorKey] as? NSError)
++            .map { " Underlying: \($0.localizedDescription) [\($0.domain) \($0.code)]." } ?? ""
++        return "\(reason.localizedDescription) [\(reason.domain) \(reason.code)]." + underlying
+     }
+
+     /// Fetch the pre-booted machine on demand, reporting progress like any other
+@@ -635,7 +626,10 @@ final class GuestImage: ObservableObject {
+     @Published private(set) var isFetchingSnapshot = false
+
+     func downloadSnapshotNow() {
++        guard imageTransfer == nil, fetcher == nil, !QemuRunner.shared.isRunning,
++              !FileManager.default.fileExists(atPath: userdataPath) else { return }
+         if case .downloading = state { return }
++        if case .installing = state { return }
+         if hasShippedSnapshot {
+             // A valid but older snapshot may be on disk when the manifest
+             // offers a replacement. Do not let the presence check block that
+@@ -695,9 +689,13 @@ final class GuestImage: ObservableObject {
+         HuskLog.log("guest", "unpacking snapshot (about 4 GB once expanded)")
+         DispatchQueue.global(qos: .userInitiated).async {
+             let dest = URL(fileURLWithPath: self.userdataPath)
++            let staged = dest.deletingLastPathComponent().appendingPathComponent("snapshot-\(UUID().uuidString).partial")
++            defer { try? FileManager.default.removeItem(at: staged) }
+             do {
+-                try? FileManager.default.removeItem(at: dest)
+-                try Self.gunzip(from: tempURL, to: dest)
++                try Self.gunzip(from: tempURL, to: staged)
++                let check = Self.validate(path: staged.path)
++                if let problem = check.problem { throw KFNImageTransfer.Failure(problem) }
++                try FileManager.default.moveItem(at: staged, to: dest)
+                 try? FileManager.default.removeItem(at: tempURL)
+                 try Self.userdataSeedVersion.write(toFile: self.userdataPath + ".seed",
+                                                    atomically: true, encoding: .utf8)
+@@ -724,59 +722,6 @@ final class GuestImage: ObservableObject {
+         }
+     }
+
+-    /// Fetch the pre-booted machine and unpack it over userdata.
+-    ///
+-    /// Runs after the system image is in place, because the snapshot is only
+-    /// meaningful alongside the image it was booted from.
+-    func downloadSnapshot(completion: @escaping (Bool) -> Void) {
+-        HuskLog.log("guest", "downloading pre-booted snapshot (about 2 GB, "
+-                           + "\(Self.snapshotPartCount) parts)")
+-        let expected = manifest?.snapshot.sha256
+-        fetcher = SnapshotFetcher(
+-            urls: manifest?.partURLs ?? Self.snapshotPartURLs,
+-            progress: { [weak self] got, total in
+-                Task { @MainActor in self?.progressed(received: got, total: total) }
+-            },
+-            completion: { [weak self] result in
+-                guard let self else { completion(false); return }
+-                Task { @MainActor in self.fetcher = nil }
+-                guard case .success(let fetched) = result else {
+-                    if case .failure(let why) = result {
+-                        HuskLog.log("guest", "snapshot download failed: "
+-                                           + why.localizedDescription)
+-                    }
+-                    completion(false); return
+-                }
+-                if let want = expected, want != fetched.digest {
+-                    try? FileManager.default.removeItem(at: fetched.url)
+-                    HuskLog.log("guest", "snapshot rejected: sha256 "
+-                              + "\(fetched.digest.prefix(12)) but the release says "
+-                              + "\(want.prefix(12))")
+-                    completion(false); return
+-                }
+-                let dest = URL(fileURLWithPath: self.userdataPath)
+-                do {
+-                    try? FileManager.default.removeItem(at: dest)
+-                    try Self.gunzip(from: fetched.url, to: dest)
+-                    try? FileManager.default.removeItem(at: fetched.url)
+-                    try? fetched.digest.write(toFile: self.snapshotDigestPath,
+-                                              atomically: true, encoding: .utf8)
+-                    try Self.userdataSeedVersion.write(toFile: self.userdataPath + ".seed",
+-                                                       atomically: true, encoding: .utf8)
+-                    self.recordSnapshotPins()
+-                    let size = (try? FileManager.default
+-                        .attributesOfItem(atPath: dest.path)[.size] as? Int) ?? 0
+-                    HuskLog.log("guest", "snapshot unpacked (\(size ?? 0) bytes)")
+-                    completion(true)
+-                } catch {
+-                    HuskLog.log("guest", "snapshot unpack failed: \(error)")
+-                    try? FileManager.default.removeItem(at: dest)
+-                    completion(false)
+-                }
+-            })
+-        fetcher?.start()
+-    }
+-
+     /// What unpacking the snapshot takes on disk at its peak: the joined archive and the expanded disk side by side (#75, #128:
+     /// a phone that ran out partway used to crash, because the old FileHandle.write raises instead of throwing, and the next
+     /// launch offered the download again). nil when it fits.
+@@ -797,7 +742,7 @@ final class GuestImage: ObservableObject {
+     /// The staging files of a download or unpack that a previous run did not live to finish: gigabytes in tmp that iOS only
+     /// clears when it decides to, and that left the next attempt even shorter of space.
+     private func removeStaleDownloads() {
+-        guard fetcher == nil, task == nil else { return }
++        guard fetcher == nil, imageTransfer == nil else { return }
+         let tmp = FileManager.default.temporaryDirectory
+         let names = (try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? []
+         let oldDownloads = names.filter {
+@@ -909,83 +854,49 @@ final class GuestImage: ObservableObject {
+     }
+
+     func cancel() {
+-        task?.cancel()
+-        task = nil
+-        state = .missing
+-        HuskLog.log("guest", "download cancelled")
++        if imageTransfer != nil {
++            pauseImageDownload()
++        } else {
++            fetcher?.cancel()
++        }
+     }
+
+-    fileprivate func finished(tempURL: URL, digest: String?, expected: GuestManifest.Image) {
+-        task = nil
++    private func installVerifiedImage(_ source: URL, image: KFNImageTransfer.Image) {
+         state = .installing
+-        HuskLog.log("guest", "download complete; installing")
+-        guard digest == expected.sha256 else {
+-            try? FileManager.default.removeItem(at: tempURL)
+-            failed("Image SHA-256 mismatch. Expected \(expected.sha256), received \(digest ?? "no digest").")
+-            return
+-        }
+-        // Validate BEFORE installing, so a bad download never becomes the thing
+-        // QEMU is asked to boot.
+-        let check = Self.validate(path: tempURL.path)
+-        if let why = check.problem {
+-            try? FileManager.default.removeItem(at: tempURL)
+-            HuskLog.log("guest", "downloaded file rejected: \(why)")
+-            state = .failed("Download did not produce a disk image: \(why)")
+-            return
+-        }
+-        guard let size = check.size, size == expected.size else {
+-            try? FileManager.default.removeItem(at: tempURL)
+-            failed("Image size mismatch. Expected \(expected.size) bytes, received \(check.size ?? 0).")
+-            return
+-        }
++        recordDownloadStage("Installing verified image", bytes: image.size, force: true)
++        let fm = FileManager.default
++        let destination = URL(fileURLWithPath: diskPath)
+         do {
+-                let dest = URL(fileURLWithPath: diskPath)
+-                try? FileManager.default.removeItem(at: dest)
+-                // Moved, not copied: the image is over a gigabyte and the device
+-                // does not need two of them on disk at once.
+-                try FileManager.default.moveItem(at: tempURL, to: dest)
+-                try expected.sha256.write(toFile: imageDigestPath, atomically: true, encoding: .utf8)
+-                try Self.imageVersion.write(toFile: versionStampPath, atomically: true, encoding: .utf8)
+-                // A new system image usually invalidates the snapshot taken
+-                // against the old one -- but not always, and the manifest is
+-                // what knows. v11 differs from v10 only in a GRUB toggle read
+-                // before Android exists, which a restored machine never reads;
+-                // the same snapshot restores onto it perfectly well. Dropping
+-                // the stamp unconditionally would have charged everyone two
+-                // gigabytes for a two-byte change.
+-                if let published = manifest?.snapshot.sha256,
+-                   installedSnapshotDigest == published {
+-                    HuskLog.log("guest", "snapshot is unchanged in the manifest; keeping it")
+-                } else {
+-                    try? FileManager.default.removeItem(atPath: snapshotDigestPath)
+-                }
+-                HuskLog.log("guest", "guest image ready (\(size) bytes, \(Self.imageVersion))")
+-                // The snapshot only makes sense next to the image it was booted
+-                // from, so it is fetched after, not alongside.
+-                if Self.wantsSnapshot, !hasShippedSnapshot, let short = snapshotSpaceShortfall() {
+-                    HuskLog.log("guest", "not fetching the pre-booted snapshot: \(short); Android will boot from cold")
+-                    state = .ready
+-                } else if Self.wantsSnapshot, !hasShippedSnapshot {
+-                    state = .installing
+-                    downloadSnapshot { ok in
+-                        DispatchQueue.main.async {
+-                            if ok {
+-                                try? Self.imageVersion.write(toFile: self.snapshotStampPath,
+-                                                            atomically: true, encoding: .utf8)
+-                                HuskLog.log("guest", "pre-booted snapshot installed; "
+-                                                   + "first launch will restore instead of booting")
+-                            } else {
+-                                HuskLog.log("guest", "no snapshot; Android will boot from cold")
+-                            }
+-                            self.state = .ready
+-                        }
+-                    }
+-                } else {
+-                    state = .ready
+-                }
++            if Self.validate(path: diskPath).problem == nil {
++                state = .ready
++                recordDownloadStage("Existing image kept", bytes: partialBytes, force: true)
++                return
++            }
++            let free = try Self.availableStorage(at: documents)
++            guard free >= KFNImageTransfer.reserve else {
++                throw KFNImageTransfer.Failure("Insufficient free storage to install the verified image.")
++            }
++            if fm.fileExists(atPath: diskPath) {
++                let backup = transferDirectory.appendingPathComponent("invalid-\(UUID().uuidString).qcow2")
++                try fm.moveItem(at: destination, to: backup)
++            }
++            try KFNImageTransfer.install(source, at: destination)
++            try? fm.removeItem(at: source.appendingPathExtension("json"))
++            try image.sha256.write(toFile: imageDigestPath, atomically: true, encoding: .utf8)
++            try Self.imageVersion.write(toFile: versionStampPath, atomically: true, encoding: .utf8)
++            state = .ready
++            recordDownloadStage("Verified image installed", bytes: image.size, force: true)
++            if Self.wantsSnapshot, !fm.fileExists(atPath: userdataPath), snapshotSpaceShortfall() == nil {
++                downloadSnapshotNow()
++            }
+         } catch {
+-            HuskLog.log("guest", "FAIL: \(error.localizedDescription)")
+-            state = .failed(error.localizedDescription)
++            if Self.validate(path: diskPath).problem == nil {
++                state = .ready
++                recordDownloadStage("Image installed, metadata write failed: \(Self.describe(error))",
++                                    bytes: image.size, force: true)
++            } else {
++                failed(Self.describe(error))
++            }
+         }
+     }
+
+@@ -995,93 +906,11 @@ final class GuestImage: ObservableObject {
+     }
+
+     fileprivate func failed(_ message: String) {
+-        task = nil
+-        HuskLog.log("guest", "download FAILED: \(message)")
++        recordDownloadStage("Failed: \(message)", bytes: partialBytes, force: true)
+         state = .failed(message)
+     }
+ }
+
+-private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
+-    weak var owner: GuestImage?
+-    private let expected: GuestManifest.Image
+-
+-    init(owner: GuestImage, expected: GuestManifest.Image) {
+-        self.owner = owner
+-        self.expected = expected
+-    }
+-
+-    @MainActor
+-    private func fail(_ message: String, task: URLSessionTask) {
+-        guard let owner, owner.isCurrentDownload(task) else { return }
+-        owner.failed(message)
+-    }
+-
+-    func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask,
+-                    didFinishDownloadingTo location: URL) {
+-        // A download task reports "finished" for any completed HTTP exchange,
+-        // including a 404 -- whose body then lands on disk as if it were the file
+-        // asked for. This is exactly how a 9-byte "Not Found" once became the
+-        // guest disk image. Check the status before treating it as the payload.
+-        if let http = downloadTask.response as? HTTPURLResponse,
+-           !(200...299).contains(http.statusCode) {
+-            let body = (try? String(contentsOf: location, encoding: .utf8))?
+-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+-            let detail = body.isEmpty ? "" : " — server said: \(body.prefix(200))"
+-            let url = downloadTask.originalRequest?.url?.absoluteString ?? "?"
+-            Task { @MainActor in
+-                self.fail("HTTP \(http.statusCode) from \(url)\(detail)", task: downloadTask)
+-            }
+-            return
+-        }
+-
+-        // The temp file is deleted when this returns, so move it somewhere stable
+-        // before handing it over.
+-        let stable = FileManager.default.temporaryDirectory
+-            .appendingPathComponent("husk-guest-download-\(UUID().uuidString).qcow2")
+-        do {
+-            try FileManager.default.moveItem(at: location, to: stable)
+-        } catch {
+-            Task { @MainActor in
+-                let reason = error as NSError
+-                self.fail("Could not stage download: \(reason.localizedDescription) [\(reason.domain) \(reason.code)]",
+-                          task: downloadTask)
+-            }
+-            return
+-        }
+-        // Hashed here rather than on the main actor: this delegate callback is
+-        // already off the main thread, and a gigabyte is not something to digest
+-        // while the UI waits.
+-        let digest = DigestWriter.ofFile(at: stable.path)
+-        Task { @MainActor in
+-            guard let owner = self.owner, owner.isCurrentDownload(downloadTask) else {
+-                try? FileManager.default.removeItem(at: stable)
+-                return
+-            }
+-            owner.finished(tempURL: stable, digest: digest, expected: self.expected)
+-        }
+-    }
+-
+-    func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask,
+-                    didWriteData bytesWritten: Int64,
+-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+-        Task { @MainActor in
+-            guard let owner = self.owner, owner.isCurrentDownload(downloadTask) else { return }
+-            owner.progressed(received: totalBytesWritten,
+-                             total: totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : self.expected.size)
+-        }
+-    }
+-
+-    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+-        s.finishTasksAndInvalidate()
+-        if let error {
+-            let reason = error as NSError
+-            Task { @MainActor in
+-                self.fail("\(reason.localizedDescription) [\(reason.domain) \(reason.code)]", task: task)
+-            }
+-        }
+-    }
+-}
+-
+ /// Downloads the snapshot's parts in order and joins them into one file.
+ ///
+ /// One part at a time, deliberately. Two gigabytes arriving in parallel would
+@@ -1104,6 +933,8 @@ private final class SnapshotFetcher: NSObject, URLSessionDownloadDelegate {
+         .appendingPathComponent("husk-snapshot-download.gz")
+
+     private var index = 0
++    private var lastReport: TimeInterval = 0
++    private var ended = false
+     /// Bytes belonging to parts already appended, so progress does not restart
+     /// at zero every time a part finishes.
+     private var bytesDone: Int64 = 0
+@@ -1125,8 +956,11 @@ private final class SnapshotFetcher: NSObject, URLSessionDownloadDelegate {
+         next()
+     }
+
++    func cancel() { session.invalidateAndCancel() }
++
+     private func next() {
+         guard index < urls.count else {
++            ended = true
+             let size = (try? FileManager.default
+                 .attributesOfItem(atPath: staged.path)[.size] as? Int) ?? 0
+             let digest = hasher.finish()
+@@ -1141,6 +975,8 @@ private final class SnapshotFetcher: NSObject, URLSessionDownloadDelegate {
+     }
+
+     private func fail(_ message: String) {
++        guard !ended else { return }
++        ended = true
+         try? FileManager.default.removeItem(at: staged)
+         session.invalidateAndCancel()
+         onDone(.failure(NSError(domain: "husk", code: 10,
+@@ -1187,12 +1023,13 @@ private final class SnapshotFetcher: NSObject, URLSessionDownloadDelegate {
+         let estimate = totalBytesExpectedToWrite > 0
+             ? bytesDone + totalBytesExpectedToWrite * (remaining + 1)
+             : 0
++        let now = ProcessInfo.processInfo.systemUptime
++        guard now - lastReport >= 0.5 else { return }
++        lastReport = now
+         onProgress(bytesDone + totalBytesWritten, estimate)
+     }
+
+     func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+-        if let error, (error as NSError).code != NSURLErrorCancelled {
+-            fail(error.localizedDescription)
+-        }
++        if let error { fail(error.localizedDescription) }
+     }
+ }
+diff --git a/src/app/Husk/GuestManifest.swift b/src/app/Husk/GuestManifest.swift
+index 86b8039..b685378 100644
+--- a/src/app/Husk/GuestManifest.swift
++++ b/src/app/Husk/GuestManifest.swift
+@@ -165,9 +165,15 @@ final class DigestWriter {
+         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+         defer { try? handle.close() }
+         let writer = DigestWriter()
+-        while let chunk = try? handle.read(upToCount: 4 << 20), !chunk.isEmpty {
+-            writer.update(chunk)
++        do {
++            while try autoreleasepool(invoking: {
++                guard let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
++                writer.update(chunk)
++                return true
++            }) {}
++            return writer.finish()
++        } catch {
++            return nil
+         }
+-        return writer.finish()
+     }
+ }
+diff --git a/src/app/Husk/Holiday.swift b/src/app/Husk/Holiday.swift
+deleted file mode 100644
+index a8562af..0000000
+--- a/src/app/Husk/Holiday.swift
++++ /dev/null
+@@ -1,136 +0,0 @@
+-// SPDX-License-Identifier: GPL-2.0-or-later
+-import SwiftUI
+-
+-/// Christmas decorations: snow falling over the tabs, snow resting on cards and icons, and a lit tree in the
+-/// Home header. Purely decoration -- nothing here takes touches -- and one switch in Appearance turns it off.
+-enum Holiday {
+-    static let key = "holiday.decorations"
+-    /// The season the decorations are for: December 1 to January 6. Outside it they stay away whatever the setting says,
+-    /// and the full-screen snow costs nothing.
+-    static var inSeason: Bool {
+-        let c = Calendar.current.dateComponents([.month, .day], from: Date())
+-        return c.month == 12 || (c.month == 1 && (c.day ?? 1) <= 6)
+-    }
+-}
+-
+-/// Snow falling over the whole screen. Each flake is a fixed function of time, so there is no state to keep
+-/// and nothing to simulate; the canvas just draws where every flake is now.
+-struct Snowfall: View {
+-    @Environment(\.colorScheme) private var scheme
+-    private let flakes: [Flake] = (0..<70).map { Flake(seed: $0) }
+-
+-    struct Flake {
+-        let x, speed, size, sway, phase, alpha: Double
+-        init(seed: Int) {
+-            // a small deterministic hash per flake, so the snow looks the same on every launch
+-            func r(_ k: Int) -> Double { let v = sin(Double(seed * 92821 + k * 68917)) * 43758.5453; return v - floor(v) }
+-            x = r(1); speed = 0.035 + r(2) * 0.06; size = 1.6 + r(3) * 3.2; sway = 6 + r(4) * 18; phase = r(5) * 6.28; alpha = 0.45 + r(6) * 0.5
+-        }
+-    }
+-
+-    var body: some View {
+-        TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
+-            Canvas { ctx, size in
+-                let t = tl.date.timeIntervalSinceReferenceDate
+-                let tint = scheme == .dark ? Color.white : Color(red: 0.66, green: 0.76, blue: 0.88)
+-                for f in flakes {
+-                    let fall = (t * f.speed + f.phase).truncatingRemainder(dividingBy: 1.0)
+-                    let y = fall * (size.height + 20) - 10
+-                    let x = f.x * size.width + sin(t * 0.6 + f.phase) * f.sway
+-                    let rect = CGRect(x: x, y: y, width: f.size, height: f.size)
+-                    ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity(f.alpha)))
+-                }
+-            }
+-        }
+-        .allowsHitTesting(false)
+-        .accessibilityHidden(true)
+-    }
+-}
+-
+-/// The lumpy top edge of a layer of snow: flat on top, scalloped underneath.
+-private struct SnowCapShape: Shape {
+-    func path(in r: CGRect) -> Path {
+-        var p = Path()
+-        let bumps = max(3, Int(r.width / 22))
+-        let w = r.width / CGFloat(bumps)
+-        p.move(to: CGPoint(x: r.minX, y: r.minY + r.height * 0.35))
+-        p.addQuadCurve(to: CGPoint(x: r.minX + r.height * 0.6, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
+-        p.addLine(to: CGPoint(x: r.maxX - r.height * 0.6, y: r.minY))
+-        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + r.height * 0.35), control: CGPoint(x: r.maxX, y: r.minY))
+-        for i in (0..<bumps).reversed() {
+-            let x0 = r.minX + CGFloat(i) * w, deep = (i % 2 == 0) ? 1.0 : 0.72
+-            p.addQuadCurve(to: CGPoint(x: x0, y: r.minY + r.height * 0.35),
+-                           control: CGPoint(x: x0 + w / 2, y: r.minY + r.height * deep * 1.25))
+-        }
+-        p.closeSubpath()
+-        return p
+-    }
+-}
+-
+-private struct SnowCap: ViewModifier {
+-    @AppStorage(Holiday.key) private var on = true
+-    var height: CGFloat
+-    func body(content: Content) -> some View {
+-        content.overlay(alignment: .top) {
+-            if on && Holiday.inSeason {
+-                SnowCapShape()
+-                    .fill(Color.white)
+-                    .frame(height: height)
+-                    .padding(.horizontal, -1)
+-                    .offset(y: -height * 0.3)
+-                    .shadow(color: .black.opacity(0.14), radius: 1.2, y: 0.8)
+-                    .allowsHitTesting(false)
+-                    .accessibilityHidden(true)
+-            }
+-        }
+-    }
+-}
+-
+-extension View {
+-    /// Snow resting on the top edge of a card or icon (when decorations are on).
+-    func snowCap(height: CGFloat = 9) -> some View { modifier(SnowCap(height: height)) }
+-}
+-
+-/// A small tree with a star and lights that twinkle, for the Home header.
+-struct ChristmasTree: View {
+-    var size: CGFloat = 30
+-    private let lights: [(CGFloat, CGFloat, Color)] = [
+-        (0.47, 0.34, .red), (0.58, 0.44, .yellow), (0.38, 0.52, .blue), (0.62, 0.60, .orange),
+-        (0.44, 0.66, .pink), (0.30, 0.76, .yellow), (0.55, 0.78, .red), (0.70, 0.80, .blue), (0.40, 0.86, .orange),
+-    ]
+-    var body: some View {
+-        TimelineView(.periodic(from: .now, by: 0.45)) { tl in
+-            let tick = Int(tl.date.timeIntervalSinceReferenceDate / 0.45)
+-            ZStack {
+-                Rectangle().fill(Color(red: 0.45, green: 0.28, blue: 0.16))
+-                    .frame(width: size * 0.14, height: size * 0.14).offset(y: size * 0.44)
+-                tier(width: 1.0, top: 0.42, bottom: 0.93)
+-                tier(width: 0.78, top: 0.24, bottom: 0.68)
+-                tier(width: 0.56, top: 0.07, bottom: 0.45)
+-                Image(systemName: "star.fill").font(.system(size: size * 0.24)).foregroundStyle(.yellow)
+-                    .offset(y: -size * 0.44)
+-                ForEach(lights.indices, id: \.self) { i in
+-                    let (x, y, c) = lights[i]
+-                    let lit = (i + tick) % 3 != 0
+-                    Circle().fill(c.opacity(lit ? 1 : 0.25))
+-                        .frame(width: size * 0.09, height: size * 0.09)
+-                        .shadow(color: lit ? c : .clear, radius: size * 0.08)
+-                        .position(x: x * size, y: y * size)
+-                }
+-            }
+-            .frame(width: size, height: size)
+-        }
+-        .accessibilityHidden(true)
+-    }
+-
+-    private func tier(width: CGFloat, top: CGFloat, bottom: CGFloat) -> some View {
+-        Path { p in
+-            p.move(to: CGPoint(x: size / 2, y: top * size))
+-            p.addLine(to: CGPoint(x: size / 2 + width * size / 2, y: bottom * size))
+-            p.addLine(to: CGPoint(x: size / 2 - width * size / 2, y: bottom * size))
+-            p.closeSubpath()
+-        }
+-        .fill(Color(red: 0.13, green: 0.55, blue: 0.27))
+-        .frame(width: size, height: size)
+-    }
+-}
+diff --git a/src/app/Husk/ItemPages.swift b/src/app/Husk/ItemPages.swift
+index 72ebb44..b4bcade 100644
+--- a/src/app/Husk/ItemPages.swift
++++ b/src/app/Husk/ItemPages.swift
+@@ -323,6 +323,7 @@ struct GamePage: View {
+             }
+             return
+         }
++        guard JITBootstrap.ready else { turnOnJIT(); return }
+         playPrepared()
+     }
+
+@@ -464,6 +465,7 @@ struct PS4GamePage: View {
+     }
+
+     private func playPS4() {
++        guard JITBootstrap.ready else { jit.enable(); return }
+         playing = true
+     }
+
+@@ -708,6 +710,7 @@ struct AndroidSystemPage: View {
+
+         }
+         .listStyle(.insetGrouped)
++        .task { await guest.checkForUpdates() }
+         .navigationTitle("Android")
+         .navigationBarTitleDisplayMode(.inline)
+         .animation(.easeInOut(duration: 0.2), value: status)
+@@ -754,17 +757,14 @@ struct AndroidSystemPage: View {
+         } else {
+             switch guest.state {
+             case .missing:
+-                BigButton(title: "Download Android", systemImage: "arrow.down.circle") {
+-                    // Claim the JIT region before the download: it takes a while, and StikDebug lets go by the end of it.
+-                    JITBootstrap.prewarm()
+-                    guest.download()
+-                }
++                BigButton(title: guest.partialBytes > 0 ? "Resume Download" : "Download Android",
++                          systemImage: "arrow.down.circle") { guest.download() }
+             case .downloading:
+-                BigButton(title: "Cancel Download", systemImage: "xmark", prominent: false) { guest.cancel() }
++                BigButton(title: guest.isFetchingSnapshot ? "Cancel Download" : "Pause Download", systemImage: "xmark", prominent: false) { guest.cancel() }
+             case .installing:
+                 ProgressView().frame(height: 50)
+             case .failed:
+-                BigButton(title: "Try Again", systemImage: "arrow.clockwise") { JITBootstrap.prewarm(); guest.download() }
++                BigButton(title: "Try Again", systemImage: "arrow.clockwise") { guest.download() }
+             case .ready:
+                 if jit.busy {
+                     HStack(spacing: 10) { ProgressView(); Text(jit.status ?? "Turning on JIT…").foregroundStyle(.secondary) }
+diff --git a/src/app/Husk/JITBootstrap.swift b/src/app/Husk/JITBootstrap.swift
+index a4b9c72..ce1f98b 100644
+--- a/src/app/Husk/JITBootstrap.swift
++++ b/src/app/Husk/JITBootstrap.swift
+@@ -163,8 +163,17 @@ enum JITBootstrap {
+
+     /// Whether Husk has JIT now: a debugger marked it, or the region is already held. Before iOS 26 this tries, once, to make
+     /// the region itself, which is all TrollStore and jailbroken devices need. Cheap after the first call, and logs nothing.
++    static var verifiedOrDebugged: Bool {
++        prewarmed || isLive || mapJITResult == true || debuggedFlag
++    }
++
++    // The action itself probes execution. Reading this from a view is cheap.
++    static var availableForUserAction: Bool {
++        verifiedOrDebugged || (canGrantOwnJIT && !selfGrantTried)
++    }
++
+     static var ready: Bool {
+-        if debuggedFlag || prewarmed || isLive || mapJITResult == true { return true }
++        if verifiedOrDebugged { return true }
+         guard canGrantOwnJIT, !selfGrantTried else { return false }
+         return prewarm()
+     }
+diff --git a/src/app/Husk/JITCard.swift b/src/app/Husk/JITCard.swift
+index ed6b244..1a2c386 100644
+--- a/src/app/Husk/JITCard.swift
++++ b/src/app/Husk/JITCard.swift
+@@ -11,7 +11,7 @@ struct JITCard: View {
+     /// One line instead of a card: for the library, where it sits above the games rather than being the page.
+     var compact = false
+
+-    private var isOn: Bool { JITBootstrap.ready }
++    private var isOn: Bool { JITBootstrap.verifiedOrDebugged }
+
+     /// The way the card offers: StikJIT where Husk has it (iOS 26 and later), and otherwise whatever this device has -- TrollStore, a
+     /// jailbreak -- since StikJIT cannot run on an iOS before 26.
+diff --git a/src/app/Husk/KFNAndroidSettings.swift b/src/app/Husk/KFNAndroidSettings.swift
+index 89730ae..73716ca 100644
+--- a/src/app/Husk/KFNAndroidSettings.swift
++++ b/src/app/Husk/KFNAndroidSettings.swift
+@@ -110,6 +110,15 @@ struct KFNAndroidDiagnostics: View {
+         HuskForm {
+             Section("Android guest") {
+                 detail("Image", imageStatus)
++                detail("Download stage", guest.downloadStage)
++                detail("Partial image", ByteCountFormatter.string(fromByteCount: guest.partialBytes, countStyle: .file))
++                if let free = guest.freeDownloadStorage {
++                    detail("Free storage", ByteCountFormatter.string(fromByteCount: free, countStyle: .file))
++                }
++                let headroom = Int64(husk_ios_available_memory())
++                detail("iOS memory headroom", ByteCountFormatter.string(fromByteCount: headroom, countStyle: .memory))
++                if let warning = guest.downloadMemoryWarning { detail("Memory warning", warning) }
++                if let checkpoint = guest.previousDownloadStage { detail("Previous download checkpoint", checkpoint) }
+                 detail("Sandbox container", containerStatus)
+                 detail("JIT", jitStatus)
+                 detail("QEMU initialization", runner.kfnStage)
+@@ -138,7 +147,7 @@ struct KFNAndroidDiagnostics: View {
+         }
+         .navigationTitle("Android Diagnostics")
+         .task { checkContainer() }
+-        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { now = $0 }
++        .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { now = $0 }
+         .sheet(isPresented: $showLogs) { LogView() }
+     }
+
+diff --git a/src/app/Husk/KFNImageTransfer.swift b/src/app/Husk/KFNImageTransfer.swift
+new file mode 100644
+index 0000000..7e7c3de
+--- /dev/null
++++ b/src/app/Husk/KFNImageTransfer.swift
+@@ -0,0 +1,328 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++import Foundation
++#if canImport(FoundationNetworking)
++import FoundationNetworking
++#endif
++
++final class KFNImageTransfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
++    struct Image: Codable, Equatable, Sendable {
++        let url: URL
++        let sha256: String
++        let size: Int64
++    }
++
++    struct Failure: LocalizedError {
++        let errorDescription: String?
++        init(_ message: String) { errorDescription = message }
++    }
++
++    private struct Validator: Codable, Equatable {
++        let field: String
++        let value: String
++
++        init?(_ response: HTTPURLResponse) {
++            if let tag = response.value(forHTTPHeaderField: "ETag"),
++               tag.hasPrefix("\""), tag.hasSuffix("\""), tag.count >= 2 {
++                field = "ETag"
++                value = tag
++            } else if let date = response.value(forHTTPHeaderField: "Last-Modified"), !date.isEmpty {
++                field = "Last-Modified"
++                value = date
++            } else {
++                return nil
++            }
++        }
++    }
++
++    private struct Partial: Codable {
++        let image: Image
++        let validator: Validator
++    }
++
++    static let reserve: Int64 = 256 * 1024 * 1024
++
++    static func requiredStorage(remaining: Int64) -> Int64 {
++        max(0, remaining) + reserve
++    }
++
++    static func install(_ file: URL, at destination: URL) throws {
++        try FileManager.default.moveItem(at: file, to: destination)
++    }
++
++    static func fileSize(_ url: URL) -> Int64 {
++        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
++        return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
++    }
++
++    private let image: Image
++    private let file: URL
++    private let metadata: URL
++    private let available: @Sendable () throws -> Int64
++    private let progress: @Sendable (Int64, Int64, String) -> Void
++    private let validate: @Sendable (URL) throws -> Void
++    private let completion: @Sendable (Result<URL, Error>) -> Void
++    private let queue: OperationQueue
++    private var session: URLSession?
++    private var task: URLSessionDataTask?
++    private var handle: FileHandle?
++    private var bytes: Int64 = 0
++    private var end: Int64 = 0
++    private var partial: Partial?
++    private var lastProgress: TimeInterval = 0
++    private var lastStorageCheck: Int64 = 0
++    private var failure: Error?
++    private var restart = false
++    private var restarted = false
++    private var finished = false
++
++    init(image: Image, file: URL, available: @escaping @Sendable () throws -> Int64,
++         progress: @escaping @Sendable (Int64, Int64, String) -> Void,
++         validate: @escaping @Sendable (URL) throws -> Void,
++         completion: @escaping @Sendable (Result<URL, Error>) -> Void) {
++        self.image = image
++        self.file = file
++        metadata = file.appendingPathExtension("json")
++        self.available = available
++        self.progress = progress
++        self.validate = validate
++        self.completion = completion
++        queue = OperationQueue()
++        queue.name = "com.kfn.droid.image-transfer"
++        queue.qualityOfService = .utility
++        queue.maxConcurrentOperationCount = 1
++    }
++
++    func start() {
++        queue.addOperation {
++            guard self.session == nil, !self.finished else { return }
++            let configuration = URLSessionConfiguration.ephemeral
++            configuration.urlCache = nil
++            configuration.httpMaximumConnectionsPerHost = 1
++            configuration.timeoutIntervalForRequest = 60
++            configuration.timeoutIntervalForResource = 24 * 60 * 60
++            self.session = URLSession(configuration: configuration, delegate: self, delegateQueue: self.queue)
++            self.begin()
++        }
++    }
++
++    func pause() {
++        queue.addOperation {
++            self.task?.cancel()
++        }
++    }
++
++    private func checkStorage(_ remaining: Int64) throws {
++        let free = try available()
++        let needed = Self.requiredStorage(remaining: remaining)
++        guard free >= needed else {
++            throw Failure("Insufficient storage: \(free) bytes available, \(needed) required including installation reserve.")
++        }
++    }
++
++    private func begin() {
++        do {
++            bytes = Self.fileSize(file)
++            if Self.fileSize(metadata) <= 16 * 1024,
++               let data = try? Data(contentsOf: metadata, options: .uncached) {
++                partial = try? JSONDecoder().decode(Partial.self, from: data)
++            } else {
++                partial = nil
++            }
++            if bytes == image.size, bytes > 0 {
++                try verify()
++                return
++            }
++            if bytes > 0 && (partial?.image != image || bytes > image.size) {
++                try discardPartial()
++            }
++            try checkStorage(image.size - bytes)
++            lastStorageCheck = bytes
++            report(bytes > 0 ? "Resuming image" : "Connecting", force: true)
++            var request = URLRequest(url: image.url, cachePolicy: .reloadIgnoringLocalCacheData)
++            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
++            if bytes > 0, let validator = partial?.validator {
++                request.setValue("bytes=\(bytes)-", forHTTPHeaderField: "Range")
++                request.setValue(validator.value, forHTTPHeaderField: "If-Range")
++            }
++            task = session?.dataTask(with: request)
++            task?.resume()
++        } catch {
++            complete(.failure(error))
++        }
++    }
++
++    private func discardPartial() throws {
++        for url in [file, metadata] where FileManager.default.fileExists(atPath: url.path) {
++            try FileManager.default.removeItem(at: url)
++        }
++        partial = nil
++        bytes = 0
++    }
++
++    private func report(_ stage: String, force: Bool = false) {
++        let now = ProcessInfo.processInfo.systemUptime
++        guard force || now - lastProgress >= 0.5 else { return }
++        lastProgress = now
++        progress(bytes, image.size, stage)
++    }
++
++    private func verify() throws {
++        try checkStorage(0)
++        report("Validating QCOW2 and SHA-256", force: true)
++        do {
++            try validate(file)
++        } catch {
++            try discardPartial()
++            throw error
++        }
++        complete(.success(file))
++    }
++
++    private func complete(_ result: Result<URL, Error>) {
++        finished = true
++        task = nil
++        session?.finishTasksAndInvalidate()
++        session = nil
++        completion(result)
++    }
++
++    func urlSession(_ session: URLSession, task: URLSessionTask,
++                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest: URLRequest,
++                    completionHandler: @escaping (URLRequest?) -> Void) {
++        var request = newRequest
++        guard image.url.scheme != "https" || request.url?.scheme == "https" else {
++            completionHandler(nil)
++            return
++        }
++        for field in ["Range", "If-Range", "Accept-Encoding"] {
++            request.setValue(task.originalRequest?.value(forHTTPHeaderField: field), forHTTPHeaderField: field)
++        }
++        completionHandler(request)
++    }
++
++    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
++                    didReceive response: URLResponse,
++                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
++        do {
++            guard let http = response as? HTTPURLResponse else { throw Failure("Expected an HTTP response.") }
++            if let encoding = http.value(forHTTPHeaderField: "Content-Encoding"),
++               encoding.lowercased() != "identity" {
++                throw Failure("Unexpected Content-Encoding: \(encoding).")
++            }
++            switch http.statusCode {
++            case 200:
++                guard http.expectedContentLength < 0 || http.expectedContentLength == image.size else {
++                    throw Failure("HTTP 200 length \(http.expectedContentLength) differs from \(image.size).")
++                }
++                if bytes > 0 {
++                    try checkStorage(image.size - bytes)
++                    try discardPartial()
++                }
++                if FileManager.default.fileExists(atPath: metadata.path) {
++                    try FileManager.default.removeItem(at: metadata)
++                }
++                guard FileManager.default.createFile(atPath: file.path, contents: nil) else {
++                    throw Failure("Could not create the image partial in the app container.")
++                }
++                if let validator = Validator(http) {
++                    let record = Partial(image: image, validator: validator)
++                    try JSONEncoder().encode(record).write(to: metadata, options: .atomic)
++                    partial = record
++                } else {
++                    partial = nil
++                }
++                end = image.size
++                lastStorageCheck = 0
++            case 206:
++                let validator = partial?.validator
++                guard bytes > 0, let validator,
++                      http.value(forHTTPHeaderField: validator.field) == validator.value,
++                      let range = Self.contentRange(http.value(forHTTPHeaderField: "Content-Range")),
++                      range.start == bytes, range.total == image.size,
++                      http.expectedContentLength < 0 || http.expectedContentLength == range.end - bytes + 1 else {
++                    restart = bytes > 0 && !restarted
++                    throw Failure("HTTP 206 did not match the saved range, length or validator.")
++                }
++                end = range.end + 1
++            case 416:
++                restart = bytes > 0 && !restarted
++                throw Failure("Server rejected the saved range with HTTP 416.")
++            default:
++                throw Failure("Image server returned HTTP \(http.statusCode).")
++            }
++
++            let output = try FileHandle(forWritingTo: file)
++            try output.seek(toOffset: UInt64(bytes))
++            handle = output
++            report("Downloading image", force: true)
++            completionHandler(.allow)
++        } catch {
++            failure = error
++            completionHandler(.cancel)
++        }
++    }
++
++    static func contentRange(_ value: String?) -> (start: Int64, end: Int64, total: Int64)? {
++        guard let value, value.hasPrefix("bytes ") else { return nil }
++        let parts = value.dropFirst(6).split(separator: "/", omittingEmptySubsequences: false)
++        guard parts.count == 2, let total = Int64(parts[1]) else { return nil }
++        let range = parts[0].split(separator: "-", omittingEmptySubsequences: false)
++        guard range.count == 2, let start = Int64(range[0]), let end = Int64(range[1]),
++              start >= 0, end >= start, end < total else { return nil }
++        return (start, end, total)
++    }
++
++    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
++        guard failure == nil, let handle else { return }
++        do {
++            guard Int64(data.count) <= end - bytes else {
++                throw Failure("Image response exceeded its declared range.")
++            }
++            try handle.write(contentsOf: data)
++            bytes += Int64(data.count)
++            if bytes - lastStorageCheck >= 32 * 1024 * 1024 {
++                try checkStorage(image.size - bytes)
++                lastStorageCheck = bytes
++            }
++            report("Downloading image")
++        } catch {
++            failure = error
++            dataTask.cancel()
++        }
++    }
++
++    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
++        do {
++            let output = handle
++            handle = nil
++            if let output {
++                do { try output.synchronize() }
++                catch { try? output.close(); throw error }
++                try output.close()
++            }
++            if restart {
++                failure = nil
++                restart = false
++                restarted = true
++                try discardPartial()
++                begin()
++                return
++            }
++            if let reason = failure ?? error {
++                if partial == nil, bytes != image.size { try discardPartial() }
++                throw reason
++            }
++            guard bytes == end else {
++                throw Failure("Image response ended at \(bytes) bytes, expected \(end).")
++            }
++            if bytes < image.size {
++                guard partial != nil else { throw Failure("A partial response supplied no resume validator.") }
++                begin()
++            } else {
++                try verify()
++            }
++        } catch {
++            complete(.failure(error))
++        }
++    }
++}
+diff --git a/src/app/Husk/Launcher.swift b/src/app/Husk/Launcher.swift
+index 2fd397c..96a7f0c 100644
+--- a/src/app/Husk/Launcher.swift
++++ b/src/app/Husk/Launcher.swift
+@@ -184,7 +184,7 @@ enum Launcher {
+         }
+     }
+
+-    static var jitOn: Bool { JITBootstrap.ready }
++    static var jitOn: Bool { JITBootstrap.availableForUserAction }
+
+     /// Play or open an item: its page, told to start the game as soon as it is up (Android apps just open their page).
+     static func play(_ item: LibraryItem, push: (LibraryRoute) -> Void) {
+@@ -210,7 +210,6 @@ struct HomeView: View {
+     @ObservedObject private var statuses = GameStatusStore.shared
+     @ObservedObject private var compat = CompatibilityStore.shared
+     @ObservedObject private var showcase = ShowcaseStore.shared
+-    @AppStorage(Holiday.key) private var holiday = true
+     @State private var query = ""
+
+     /// Everything, most recent first.
+@@ -280,7 +279,6 @@ struct HomeView: View {
+                 .font(.system(size: 30, weight: .bold, design: .rounded))
+                 .foregroundStyle(Console.text)
+                 .fixedSize()
+-            if holiday && Holiday.inSeason { ChristmasTree(size: 22) }
+             Spacer(minLength: 4)
+             Button { router.addSomething() } label: {
+                 Image(systemName: "plus")
+@@ -546,7 +544,7 @@ private struct HomeAvatar: View {
+             Button { router.showFiles = true } label: { Label("Files", systemImage: "folder") }
+             Divider()
+             Button { JITNotice.toggle(jit) } label: {
+-                Label(Launcher.jitOn ? "JIT On (\(JITNotice.via(jit)))" : "Turn On JIT", systemImage: "bolt.fill")
++                Label(JITBootstrap.verifiedOrDebugged ? "JIT On (\(JITNotice.via(jit)))" : "Turn On JIT", systemImage: "bolt.fill")
+             }
+             .disabled(jit.busy)
+             Button { router.tab = .settings } label: { Label("Settings", systemImage: "gearshape") }
+@@ -554,14 +552,14 @@ private struct HomeAvatar: View {
+             ZStack(alignment: .topTrailing) {
+                 AccountAvatar(size: 36)
+                 Circle()
+-                    .fill(Launcher.jitOn ? Color.green : Color.orange)
++                    .fill(JITBootstrap.verifiedOrDebugged ? Color.green : Color.orange)
+                     .frame(width: 10, height: 10)
+                     .overlay(Circle().stroke(Console.page, lineWidth: 2))
+                     .offset(x: 1, y: -1)
+             }
+         }
+         .accessibilityLabel("Menu")
+-        .accessibilityValue(Launcher.jitOn ? "JIT on" : "JIT off")
++        .accessibilityValue(JITBootstrap.verifiedOrDebugged ? "JIT on" : "JIT off")
+     }
+ }
+
+@@ -576,7 +574,7 @@ private struct JITNotice: View {
+     }
+
+     static func toggle(_ jit: JITCoordinator) {
+-        if Launcher.jitOn { jit.showSetup = true; return }
++        if JITBootstrap.verifiedOrDebugged { jit.showSetup = true; return }
+         if HuskBuiltInJIT.isAvailable, jit.resolvedMethod == .builtIn { jit.method = .builtIn }
+         jit.enable()
+     }
+@@ -969,7 +967,6 @@ private struct LibraryCell: View {
+                 .aspectRatio(1, contentMode: .fit)
+                 .overlay { GeometryReader { geo in ItemIcon(item: item, size: geo.size.width) } }
+                 .overlay(alignment: .topTrailing) { if item.runsInAndroid, !small { AndroidBadge().padding(6) } }
+-                .snowCap(height: small ? 4 : 7)
+                 .shadow(color: .black.opacity(0.25), radius: small ? 3 : 6, y: small ? 2 : 3)
+             VStack(alignment: .leading, spacing: 2) {
+                 HStack(spacing: small ? 3 : 5) {
+@@ -1008,7 +1005,7 @@ struct LauncherTile: View {
+     var body: some View {
+         VStack(spacing: 7) {
+             Group {
+-                Group { if let item { ItemIcon(item: item, size: size) } else { AppIcon(path: iconPath, size: size) } }.snowCap(height: 7)
++                Group { if let item { ItemIcon(item: item, size: size) } else { AppIcon(path: iconPath, size: size) } }
+             }
+             .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+             .overlay(alignment: .bottom) {
+diff --git a/src/app/Husk/OnboardingView.swift b/src/app/Husk/OnboardingView.swift
+index 77d02f8..493d113 100644
+--- a/src/app/Husk/OnboardingView.swift
++++ b/src/app/Husk/OnboardingView.swift
+@@ -360,7 +360,7 @@ struct OnboardingView: View {
+
+     /// What the JIT page says is already in place, if anything.
+     private var jitState: String? {
+-        if JITBootstrap.ready { return "JIT is on." }
++        if JITBootstrap.verifiedOrDebugged { return "JIT is on." }
+         if jit.method == .stikDebug { return "Husk will use StikDebug." }
+         if jit.method == .trollStore { return "Husk will use TrollStore." }
+         switch jit.pairingSource {
+diff --git a/src/app/Husk/QemuRunner.swift b/src/app/Husk/QemuRunner.swift
+index 6797688..67d52d5 100644
+--- a/src/app/Husk/QemuRunner.swift
++++ b/src/app/Husk/QemuRunner.swift
+@@ -47,7 +47,7 @@ final class QemuRunner: ObservableObject {
+         case firehose  = "guest_errors,unimp,cpu_reset,page,mmu,int,exec,in_asm"
+     }
+
+-    var verbosity: Verbosity = .detailed
++    var verbosity: Verbosity = .normal
+
+     /// Which guest to boot.
+     ///
+@@ -1559,8 +1559,11 @@ final class QemuRunner: ObservableObject {
+             var lastAudioSilent: UInt64 = 0
+             while true {
+                 Thread.sleep(forTimeInterval: 5)
++                guard QemuRunner.qemuReady else { return }
+                 tick += 1
+-                HuskLog.logFootprint("t+\(tick * 5)s")
++                if tick % 6 == 0 || QemuRunner.shared.verbosity != .normal {
++                    HuskLog.logFootprint("t+\(tick * 5)s")
++                }
+
+                 // Frame rate, as a number rather than an impression. "Slow" is
+                 // not something two people can compare across builds; frames per
+@@ -1584,10 +1587,15 @@ final class QemuRunner: ObservableObject {
+                 lastAudioFrames = aFrames
+                 lastAudioSilent = aSilent
+                 let rate = Double(delta) / 5.0
+-                DispatchQueue.main.async { [weak self] in self?.fps = rate }
+-                HuskLog.log("perf", "guest produced \(delta) frames in 5s "
++                DispatchQueue.main.async { [weak self] in
++                    guard let self, abs(self.fps - rate) >= 1 || (self.fps != 0 && rate == 0) else { return }
++                    self.fps = rate
++                }
++                if QemuRunner.shared.verbosity != .normal {
++                    HuskLog.log("perf", "guest produced \(delta) frames in 5s "
+                                   + "(\(String(format: "%.1f", Double(delta) / 5.0)) fps)"
+                                   + audio)
++                }
+
+                 // Save the machine once Android is genuinely up, and only once.
+                 //
+@@ -1693,7 +1701,7 @@ final class QemuRunner: ObservableObject {
+                     }
+                 }
+
+-                if tick % 6 == 0 {
++                if tick % 6 == 0 && QemuRunner.shared.verbosity != .normal {
+                     let attrs = try? FileManager.default
+                         .attributesOfItem(atPath: QemuRunner.shared.guestSerialLogPath)
+                     let size = (attrs?[.size] as? NSNumber)?.intValue ?? -1
+@@ -1724,7 +1732,6 @@ final class QemuRunner: ObservableObject {
+             var fd: Int32 = -1
+             var pending = Data()
+             var buf = [UInt8](repeating: 0, count: 64 * 1024)
+-            var totalRead = 0
+             var reportedOpen = false
+
+             while true {
+@@ -1752,7 +1759,6 @@ final class QemuRunner: ObservableObject {
+                     continue
+                 }
+
+-                totalRead += n
+                 pending.append(contentsOf: buf[0..<n])
+
+                 while let nl = pending.firstIndex(of: 0x0A) {
+@@ -1765,7 +1771,10 @@ final class QemuRunner: ObservableObject {
+                     line = line.trimmingCharacters(in: .whitespaces)
+                     if line.isEmpty { continue }
+
+-                    HuskLog.log("guest", line)
++                    if QemuRunner.shared.verbosity != .normal || line.contains("Kernel panic")
++                        || line.contains("HUSK-SETUP:") || line.contains("HUSK-UI:") {
++                        HuskLog.log("guest", line)
++                    }
+                     if line.contains("Kernel panic - not syncing:") {
+                         let failure = line
+                         DispatchQueue.main.async { QemuRunner.shared.kfnFailure = failure }
+@@ -1790,9 +1799,11 @@ final class QemuRunner: ObservableObject {
+                             let stamp = String(format: "%d:%02d", mins, rem)
+                             Task { @MainActor in
+                                 let r = QemuRunner.shared
+-                                if percent > r.bootProgress { r.bootProgress = percent }
++                                guard percent > r.bootProgress else { return }
++                                r.bootProgress = percent
+                                 r.setupMessage =
+                                     "\(r.bootProgress)%  ·  \(milestone)  ·  \(stamp) elapsed"
++                                HuskLog.log("guest", r.setupMessage ?? milestone)
+                             }
+                             break
+                         }
+diff --git a/src/app/Husk/SettingsTab.swift b/src/app/Husk/SettingsTab.swift
+index 158f2fb..d9274ee 100644
+--- a/src/app/Husk/SettingsTab.swift
++++ b/src/app/Husk/SettingsTab.swift
+@@ -767,7 +767,7 @@ struct JITSettings: View {
+                 if let why = JITBootstrap.lastFailure {
+                     Text(why).font(.caption).foregroundStyle(.orange)
+                 }
+-                if !JITBootstrap.ready {
++                if !JITBootstrap.verifiedOrDebugged {
+                     Button {
+                         jit.enable()
+                     } label: {
+@@ -965,7 +965,6 @@ struct SavedMachineSettings: View {
+ struct AppearanceSettings: View {
+     @State private var appIcon = HuskAppIcon.current
+     @AppStorage(Theme.Appearance.key) private var appearance = Theme.Appearance.system
+-    @AppStorage(Holiday.key) private var holiday = true
+     @ObservedObject private var theme = AppTheme.shared
+     @Environment(\.colorScheme) private var scheme
+     @State private var custom: Color = AppTheme.shared.accentColor
+@@ -982,13 +981,11 @@ struct AppearanceSettings: View {
+                 .onChange(of: appearance) { v in
+                     HuskLog.log("ui", "appearance: \(v.rawValue)")
+                 }
+-                Toggle("Holiday Decorations", isOn: $holiday)
+             } header: {
+                 Text("Theme")
+             } footer: {
+                 Text("System follows the phone: light by day, dark by night. The guest's own "
+-                   + "screen stays dark either way — it is a picture of another phone. "
+-                   + "Holiday decorations appear from December to early January.")
++                   + "screen stays dark either way — it is a picture of another phone.")
+             }
+
+             Section {
+diff --git a/src/app/Husk/Theme.swift b/src/app/Husk/Theme.swift
+index ec05968..db7301c 100644
+--- a/src/app/Husk/Theme.swift
++++ b/src/app/Husk/Theme.swift
+@@ -89,7 +89,6 @@ extension View {
+     @ViewBuilder
+     func huskCard<S: Shape>(_ shape: S, high: Bool = false) -> some View {
+         self.background(high ? Theme.surfaceHigh : Theme.surface, in: shape)
+-            .snowCap()
+     }
+
+     func huskCard(high: Bool = false) -> some View {
