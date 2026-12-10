@@ -175,6 +175,63 @@ def fix(root: Path) -> None:
     ])
 
 
+    # User-selectable Arabic localization with right-to-left SwiftUI navigation.
+    change(root, "src/app/Husk/ContentView.swift", [
+        (
+            '    @State private var showWhatsNew = false\n',
+            '    @State private var showWhatsNew = false\n'
+            '    @AppStorage("kfn.language") private var kfnLanguage = "system"\n',
+        ),
+        (
+            '        .tint(theme.accentColor)',
+            '        .environment(\\.locale, Locale(identifier: '
+            'kfnLanguage == "system" ? (Locale.preferredLanguages.first ?? "en") : kfnLanguage))\n'
+            '        .environment(\\.layoutDirection, '
+            'kfnLanguage == "ar" || (kfnLanguage == "system" '
+            '&& (Locale.preferredLanguages.first ?? "en").hasPrefix("ar")) '
+            '? .rightToLeft : .leftToRight)\n'
+            '        .tint(theme.accentColor)',
+        ),
+    ])
+
+    change(root, "src/app/Husk/SettingsTab.swift", [
+        (
+            '    @State private var custom: Color = AppTheme.shared.accentColor\n',
+            '    @State private var custom: Color = AppTheme.shared.accentColor\n'
+            '    @AppStorage("kfn.language") private var kfnLanguage = "system"\n',
+        ),
+        (
+            '                .onChange(of: appearance) { v in\n'
+            '                    HuskLog.log("ui", "appearance: \(v.rawValue)")\n'
+            '                }\n',
+            '                .onChange(of: appearance) { v in\n'
+            '                    HuskLog.log("ui", "appearance: \(v.rawValue)")\n'
+            '                }\n'
+            '                Picker("Language", selection: $kfnLanguage) {\n'
+            '                    Text("Follow System").tag("system")\n'
+            '                    Text("العربية").tag("ar")\n'
+            '                    Text("English").tag("en")\n'
+            '                }\n',
+        ),
+    ])
+
+    change(root, "src/app/Husk/KFNAndroidSettings.swift", [
+        (
+            '            Text(title).font(.headline)\n'
+            '            Text(value).foregroundStyle(.secondary).textSelection(.enabled)',
+            '            Text(LocalizedStringKey(title)).font(.headline)\n'
+            '            Text(LocalizedStringKey(value)).foregroundStyle(.secondary).textSelection(.enabled)',
+        ),
+    ])
+
+    change(root, "src/app/Husk/Info.plist", [
+        (
+            '\t\t<string>ja</string>\n\t</array>',
+            '\t\t<string>ja</string>\n\t\t<string>ar</string>\n\t</array>',
+        ),
+    ])
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit("Usage: python3 kfn-droid/fix_alpha8.py /path/to/checked-out-Husk")

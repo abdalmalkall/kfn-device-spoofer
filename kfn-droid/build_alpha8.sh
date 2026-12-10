@@ -17,11 +17,13 @@ revision=acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a
 
 git clone --branch 3.4 --depth 1 https://github.com/Leviidev/Husk.git "$husk"
 test "$(git -C "$husk" rev-parse HEAD)" = "$revision"
-for patch in husk-3.4-alpha6.patch husk-3.4-alpha8.patch; do
+for patch in husk-3.4-alpha6.patch husk-3.4-alpha7.patch; do
     git -C "$husk" apply --check "$kfn_dir/$patch"
     git -C "$husk" apply "$kfn_dir/$patch"
 done
 python3 "$kfn_dir/fix_alpha8.py" "$husk"
+mkdir -p "$husk/src/app/Husk/ar.lproj"
+cp "$kfn_dir/ar.lproj/"*.strings "$husk/src/app/Husk/ar.lproj/"
 
 # Use the same signed release's libraries as the final packages. The host
 # embeds the translation-layer C source, which Xcode compiles as part of Husk.
@@ -66,13 +68,16 @@ cp "$app/Husk" "$output/Husk-alpha8"
 source_dir="$output/corresponding-source"
 mkdir -p "$source_dir/Husk" "$source_dir/kfn-droid"
 git -C "$husk" archive HEAD | tar -x -C "$source_dir/Husk"
-for patch in husk-3.4-alpha6.patch husk-3.4-alpha8.patch; do
+for patch in husk-3.4-alpha6.patch husk-3.4-alpha7.patch; do
     (cd "$source_dir/Husk" && GIT_CEILING_DIRECTORIES="$source_dir" git apply "$kfn_dir/$patch")
 done
 python3 "$kfn_dir/fix_alpha8.py" "$source_dir/Husk"
+mkdir -p "$source_dir/Husk/src/app/Husk/ar.lproj" "$source_dir/kfn-droid/ar.lproj"
+cp "$kfn_dir/ar.lproj/"*.strings "$source_dir/Husk/src/app/Husk/ar.lproj/"
+cp "$kfn_dir/ar.lproj/"*.strings "$source_dir/kfn-droid/ar.lproj/"
 test -f "$source_dir/Husk/src/app/Husk/KFNImageTransfer.swift"
 test -f "$source_dir/Husk/src/app/Husk/HuskKeyboard.swift"
-cp "$kfn_dir"/{build_alpha8.sh,fix_alpha8.py,package_rootless.py,husk-3.4-alpha6.patch,husk-3.4-alpha8.patch,COPYRIGHT.md,README.md} \
+cp "$kfn_dir"/{build_alpha8.sh,fix_alpha8.py,package_rootless.py,husk-3.4-alpha6.patch,husk-3.4-alpha7.patch,COPYRIGHT.md,README.md} \
     "$source_dir/kfn-droid/"
 cp -R "$kfn_dir/tests" "$source_dir/kfn-droid/"
 printf '%s\n' "$revision" > "$source_dir/Husk/UPSTREAM_COMMIT"

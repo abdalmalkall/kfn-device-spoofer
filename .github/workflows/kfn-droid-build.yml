@@ -2,7 +2,7 @@ name: Build KFN Droid alpha8 experimental packages
 
 on:
   push:
-    branches: [kfn-droid-alpha8]
+    branches: [kfn-droid-alpha8-fix-and-arabic]
     paths:
       - "kfn-droid/**"
       - ".github/workflows/kfn-droid-build.yml"
@@ -41,7 +41,8 @@ jobs:
           git clone --quiet --branch 3.4 --depth 1 https://github.com/Leviidev/Husk.git "$husk"
           test "$(git -C "$husk" rev-parse HEAD)" = acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a
           git -C "$husk" apply "$PWD/kfn-droid/husk-3.4-alpha6.patch"
-          git -C "$husk" apply "$PWD/kfn-droid/husk-3.4-alpha8.patch"
+          git -C "$husk" apply "$PWD/kfn-droid/husk-3.4-alpha7.patch"
+          python3 "$PWD/kfn-droid/fix_alpha8.py" "$husk"
           swiftc -swift-version 5 -O "$husk/src/app/Husk/KFNImageTransfer.swift" \
             kfn-droid/tests/ImageTransferHarness.swift -o "$RUNNER_TEMP/kfn-transfer-test"
           python3 -B kfn-droid/tests/test_image_transfer.py "$RUNNER_TEMP/kfn-transfer-test"

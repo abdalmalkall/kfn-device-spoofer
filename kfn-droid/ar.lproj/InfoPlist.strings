@@ -1,0 +1,8 @@
+/* KFN Droid Arabic InfoPlist localization. */
+"Android App" = "تطبيق أندرويد";
+"Android App Bundle (APKM)" = "حزمة تطبيق أندرويد (APKM)";
+"Android App Bundle (APKS)" = "حزمة تطبيق أندرويد (APKS)";
+"Android App Bundle (XAPK)" = "حزمة تطبيق أندرويد (XAPK)";
+"CFBundleDisplayName" = "KFN Droid";
+"CFBundleName" = "KFN Droid";
+"NSLocalNetworkUsageDescription" = "يستخدم KFN Droid الشبكة المحلية للاقتران بهذا الآيفون وتفعيل JIT دون الحاجة إلى كمبيوتر.";
