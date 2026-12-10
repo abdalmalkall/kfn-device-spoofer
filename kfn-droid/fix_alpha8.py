@@ -91,12 +91,11 @@ def fix(root: Path) -> None:
             '                Text("Husk restores a saved machine',
             '                .disabled(runner.isSavingState || QemuRunner.runningUsesNonMigratableSound)\n'
             '                if QemuRunner.runningUsesNonMigratableSound {\n'
-            '                    Text("Saving is unavailable while the virtio sound device is attached. "\n'
-            '                         + "Turn off Attach the sound device in Performance and restart Android.")\n'
+            '                    Text("Saving is unavailable while the virtio sound device is attached. Turn off Attach the sound device in Performance and restart Android.")\n'
             '                        .font(.caption).foregroundStyle(.orange)\n'
             '                }\n'
             '                if let notice = runner.kfnSaveNotice {\n'
-            '                    Text(notice).font(.caption).foregroundStyle(.orange)\n'
+            '                    Text(LocalizedStringKey(notice)).font(.caption).foregroundStyle(.orange)\n'
             '                }\n'
             '            } footer: {\n'
             '                Text("Husk restores a saved machine',
@@ -174,6 +173,30 @@ def fix(root: Path) -> None:
         ),
     ])
 
+
+
+    # Keep readiness and Home launch separate and bound the optional identity
+    # probe, so an unanswered shell does not delay every boot-status check.
+    change(root, "src/app/Husk/HuskBridgeFS.swift", [
+        (
+            r'''let who = (try? GuestBridge.shared.shell("id")) ?? "(no answer)"''',
+            r'''let who = (try? GuestBridge.shared.shell("id", timeout: 5)) ?? "(no answer)"''',
+        ),
+        (
+            r'''                            self?.status = "Android is ready"
+                            self?.polling = false''',
+            r'''                            self?.status = self?.kfnHomeStarted == true
+                                ? "Android is ready"
+                                : "Android booted; Home launch not confirmed"
+                            self?.polling = false''',
+        ),
+        (
+            r'''                        self?.status = attempt < 4 ? "Starting Android…"
+                                                   : "Waiting for Android (\(attempt * 3)s)…"''',
+            r'''                        self?.status = attempt < 4 ? "Starting Android…"
+                                                   : "Waiting for Android shell…"''',
+        ),
+    ])
 
     # User-selectable Arabic localization with right-to-left SwiftUI navigation.
     change(root, "src/app/Husk/ContentView.swift", [

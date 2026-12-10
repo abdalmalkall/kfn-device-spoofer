@@ -492,3 +492,13 @@
 "Not started" = "لم يبدأ";
 "Stopped" = "متوقف";
 "Ready" = "جاهز";
+
+"Android booted; Home launch not confirmed" = "أقلع أندرويد، لكن لم يتم تأكيد تشغيل الشاشة الرئيسية";
+
+"Waiting for Android shell…" = "بانتظار استجابة واجهة أوامر أندرويد…";
+
+"Android is ready" = "أندرويد جاهز";
+
+"Android is booting…" = "جار إقلاع أندرويد…";
+
+"Preparing Android Home…" = "جار تجهيز الشاشة الرئيسية لأندرويد…";
