@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Source-level KFN Droid alpha8 fixes applied after the pinned alpha6/alpha7 patches.
+
+Fail closed on upstream drift: do not silently emit a build without these fixes.
+"""
+from pathlib import Path
+import sys
+
+
+def change(root: Path, rel: str, replacements: list[tuple[str, str]]) -> None:
+    path = root / rel
+    text = path.read_text()
+    for old, new in replacements:
+        count = text.count(old)
+        if count != 1:
+            raise SystemExit(f"Expected one source match in {rel}, found {count}: {old[:100]!r}")
+        text = text.replace(old, new, 1)
+    path.write_text(text)
+
+
+def fix(root: Path) -> None:
+    q = "src/app/Husk/QemuRunner.swift"
+    change(root, q, [
+        (
+            '    @Published var kfnFailure: String?\n',
+            '    @Published var kfnFailure: String?\n'
+            '    @Published var kfnSaveNotice: String?\n',
+        ),
+        (
+            '    nonisolated static var soundDeviceEnabled: Bool {\n'
+            '        UserDefaults.standard.object(forKey: "husk.soundDevice") as? Bool ?? true\n'
+            '    }\n',
+            '    nonisolated static var soundDeviceEnabled: Bool {\n'
+            '        UserDefaults.standard.object(forKey: "husk.soundDevice") as? Bool ?? true\n'
+            '    }\n'
+            '    // QEMU machine configuration is fixed at boot, not when Settings changes.\n'
+            '    nonisolated(unsafe) static var runningUsesNonMigratableSound = false\n',
+        ),
+        (
+            '            + (soundEnabled ? "+snd" : "")',
+            '            + (soundEnabled && soundDeviceEnabled ? "+snd" : "")',
+        ),
+        (
+            '        UserDefaults.standard.object(forKey: "husk.autoSave") as? Bool ?? !KFNGuestDisplay.constrainedMemory',
+            '        !runningUsesNonMigratableSound && (UserDefaults.standard.object(forKey: "husk.autoSave") as? Bool ?? !KFNGuestDisplay.constrainedMemory)',
+        ),
+        (
+            '        guard isRunning else { completion?(false); return }\n'
+            '        guard !isSavingState else {',
+            '        guard isRunning else { completion?(false); return }\n'
+            '        // QEMU cannot migrate virtio-sound. Avoid a blocking/failing snapshot.\n'
+            '        guard !QemuRunner.runningUsesNonMigratableSound else {\n'
+            '            let why = "Saving is unavailable with the virtio sound device attached. "\n'
+            '                + "Turn off Attach the sound device in Settings > Performance, "\n'
+            '                + "then restart Android before saving."\n'
+            '            kfnSaveNotice = why\n'
+            '            HuskLog.log("snap", "save skipped: \(why)")\n'
+            '            completion?(false)\n'
+            '            return\n'
+            '        }\n'
+            '        kfnSaveNotice = nil\n'
+            '        guard !isSavingState else {',
+        ),
+        (
+            '    private func phase1Arguments() -> [String] {\n'
+            '        let guest = GuestImage.shared\n'
+            '        let memMiB = guestMemoryMiB()\n',
+            '    private func phase1Arguments() -> [String] {\n'
+            '        let guest = GuestImage.shared\n'
+            '        let memMiB = guestMemoryMiB()\n'
+            '        QemuRunner.runningUsesNonMigratableSound = QemuRunner.soundEnabled && QemuRunner.soundDeviceEnabled\n',
+        ),
+        (
+            '            && haveDisplay == "sw" && !QemuRunner.glProven && !QemuRunner.soundEnabled\n',
+            '            && haveDisplay == "sw" && !QemuRunner.glProven\n'
+            '            && !(QemuRunner.soundEnabled && QemuRunner.soundDeviceEnabled)\n',
+        ),
+        (
+            '        QemuRunner.qemuReady = false\n'
+            '        recordKFNStage("Stopped")',
+            '        QemuRunner.qemuReady = false\n'
+            '        QemuRunner.runningUsesNonMigratableSound = false\n'
+            '        recordKFNStage("Stopped")',
+        ),
+    ])
+
+    change(root, "src/app/Husk/SettingsTab.swift", [
+        (
+            '                .disabled(runner.isSavingState)\n'
+            '            } footer: {\n'
+            '                Text("Husk restores a saved machine',
+            '                .disabled(runner.isSavingState || QemuRunner.runningUsesNonMigratableSound)\n'
+            '                if QemuRunner.runningUsesNonMigratableSound {\n'
+            '                    Text("Saving is unavailable while the virtio sound device is attached. "\n'
+            '                         + "Turn off Attach the sound device in Performance and restart Android.")\n'
+            '                        .font(.caption).foregroundStyle(.orange)\n'
+            '                }\n'
+            '                if let notice = runner.kfnSaveNotice {\n'
+            '                    Text(notice).font(.caption).foregroundStyle(.orange)\n'
+            '                }\n'
+            '            } footer: {\n'
+            '                Text("Husk restores a saved machine',
+        ),
+    ])
+
+    change(root, "src/app/Husk/ContentView.swift", [
+        (
+            '                    .disabled(runner.isSavingState)\n'
+            '                    Button { showLogs = true }',
+            '                    .disabled(runner.isSavingState || QemuRunner.runningUsesNonMigratableSound)\n'
+            '                    Button { showLogs = true }',
+        ),
+        (
+            '                    let latest = HuskLog.recentLines(800)\n'
+            '                    guard latest != lines else { return }\n'
+            '                    lines = latest\n'
+            '                    if let last = lines.indices.last {\n'
+            '                        proxy.scrollTo(last, anchor: .bottom)\n'
+            '                    }',
+            '                    let latest = HuskLog.recentLines(300)\n'
+            '                    guard latest != lines else { return }\n'
+            '                    lines = latest\n'
+            '                    if let last = latest.indices.last {\n'
+            '                        // Defer scrolling until the new rows are laid out;\n'
+            '                        // synchronous scrolling in an onReceive update can\n'
+            '                        // create SwiftUI AttributeGraph layout cycles.\n'
+            '                        DispatchQueue.main.async { proxy.scrollTo(last, anchor: .bottom) }\n'
+            '                    }',
+        ),
+    ])
+
+    change(root, "src/app/Husk/HuskKeyboard.swift", [
+        (
+            'struct KeyCapture: UIViewRepresentable {\n'
+            '    @Binding var active: Bool\n\n'
+            '    func makeUIView(context: Context) -> KeyCapturingView {',
+            'struct KeyCapture: UIViewRepresentable {\n'
+            '    @Binding var active: Bool\n\n'
+            '    final class Coordinator {\n'
+            '        var desired = false\n'
+            '        var scheduled = false\n'
+            '    }\n\n'
+            '    func makeCoordinator() -> Coordinator { Coordinator() }\n\n'
+            '    func makeUIView(context: Context) -> KeyCapturingView {',
+        ),
+        (
+            '    func updateUIView(_ view: KeyCapturingView, context: Context) {\n'
+            '        // Showing the on-screen keyboard and capturing hardware keys are the same\n'
+            '        // thing here: first-responder status drives both.\n'
+            '        if active, !view.isFirstResponder {\n'
+            '            view.becomeFirstResponder()\n'
+            '        } else if !active, view.isFirstResponder {\n'
+            '            view.resignFirstResponder()\n'
+            '        }\n'
+            '    }',
+            '    func updateUIView(_ view: KeyCapturingView, context: Context) {\n'
+            '        // UIKit keyboard geometry cannot be changed synchronously\n'
+            '        // inside a SwiftUI update pass (AttributeGraph cycles on iOS 16).\n'
+            '        let coordinator = context.coordinator\n'
+            '        coordinator.desired = active\n'
+            '        guard !coordinator.scheduled else { return }\n'
+            '        coordinator.scheduled = true\n'
+            '        DispatchQueue.main.async { [weak view, weak coordinator] in\n'
+            '            guard let coordinator else { return }\n'
+            '            coordinator.scheduled = false\n'
+            '            guard let view else { return }\n'
+            '            if coordinator.desired, !view.isFirstResponder {\n'
+            '                view.becomeFirstResponder()\n'
+            '            } else if !coordinator.desired, view.isFirstResponder {\n'
+            '                view.resignFirstResponder()\n'
+            '            }\n'
+            '        }\n'
+            '    }',
+        ),
+    ])
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: python3 kfn-droid/fix_alpha8.py /path/to/checked-out-Husk")
+    fix(Path(sys.argv[1]))
+    print("KFN alpha8: snapshot/audio guard, keyboard update and log-view fixes applied.")
