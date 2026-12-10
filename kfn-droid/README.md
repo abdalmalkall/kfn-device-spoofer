@@ -146,3 +146,74 @@ The workflow has read-only repository permissions and uploads artifacts to Actio
   permission and import dialogs at the default density. Retest APK import and one
   native translation-layer app. A successful bridge probe or a completed Metal
   frame by itself cannot verify the visible launcher.
+
+## Experimental alpha7
+
+Alpha7 builds the same pinned Husk 3.4 host with the
+[alpha6 patch](husk-3.4-alpha6.patch) followed by the
+[alpha7 patch](husk-3.4-alpha7.patch). Use `build_alpha7.sh` with the verified
+Husk 3.4 IPA on macOS. The read-only GitHub Actions workflow runs the packaging
+tests and a real URLSession transfer against a local HTTP server. It uploads
+five signed Debian packages, the corresponding source, the signing audit and
+the download test report. Distribution is through Actions artifacts.
+
+The Android transfer writes into `Documents/AndroidImageTransfer`. It sends
+`Range` and `If-Range` for a saved partial with a matching image identity and
+strong ETag or Last-Modified. It validates the returned range, size and
+validator. A server that sends the full file restarts the partial from offset
+zero. A mismatched or unsatisfiable range gets one clean restart. The app checks
+disk headroom, full file length, SHA-256 and the QCOW2 header before moving the
+verified file into place. Existing usable Android disks, userdata and UEFI
+variables stay in place. A valid complete partial is available for another
+install attempt after an installation error.
+
+On iOS 16 the Android system image uses foreground disk streaming. Bringing the
+app to the background requests a pause and retains resumable bytes. Resume from
+Settings > Android when the app returns to the foreground. This leaves the
+existing APK background URLSession available for regular downloads and avoids
+staging another system-image-sized file for a background handoff. A server
+without a usable validator may require restarting an interrupted transfer.
+
+Holiday effects are removed, including saved alpha6 preferences that used to
+enable them. The low-memory profile uses one concurrent foreground store
+transfer and an 8 MiB decoded-icon cache cost limit. Software guest display
+polling and frame copies end when its screen is hidden. Download progress is
+limited to two periodic updates per second plus stage transitions. Boot uses
+milestone updates and a slower timer. Normal guest logging keeps milestones,
+terminal errors and low-frequency memory samples. The raw serial log is still
+available in the log share sheet.
+
+### Physical acceptance and termination evidence
+
+The available iPhone X log predates the reported termination during an Android
+download. It cannot establish Jetsam, a crash, disk exhaustion, a sandbox denial
+or a network error for this incident. Compare the next device report and the
+live log against the Android Diagnostics download checkpoint. A memory warning
+or low headroom alone does not establish Jetsam.
+[Apple Jetsam report guide](https://developer.apple.com/documentation/xcode/identifying-high-memory-use-with-jetsam-event-reports)
+
+Install all five alpha7 packages on the iPhone X running iOS 16.7.16 and
+Dopamine. Keep the existing container. Start the download, pause and resume,
+interrupt connectivity, then relaunch and resume. Confirm the installed image
+and start Android separately. Confirm the LineageOS launcher draws and responds
+at 480 × 1040 and 240 DPI. Exercise APK import and an app in the translation
+layer. Repeat idle, download and guest-screen measurements with the same image,
+settings and thermal conditions on alpha6 and alpha7 before comparing CPU, RAM,
+GPU or battery use.
+
+On Ubuntu, attach an unlocked phone by USB and accept the trust prompt. Start
+the live capture before reproducing the termination. Run the final two commands
+in a second terminal from the same working directory after the incident.
+[Ubuntu idevicecrashreport manual](https://manpages.ubuntu.com/manpages/noble/man1/idevicecrashreport.1.html)
+
+```bash
+sudo apt-get update
+sudo apt-get install usbmuxd libimobiledevice-utils
+idevice_id -l
+idevicepair pair
+idevicepair validate
+mkdir -p kfn-alpha7-device/reports
+idevicesyslog > kfn-alpha7-device/usb-syslog.txt
+idevicecrashreport --keep kfn-alpha7-device/reports
+find kfn-alpha7-device/reports -type f \( -iname '*JetsamEvent*' -o -iname '*Husk*' -o -iname '*KFNDroid*' \) -print
+```

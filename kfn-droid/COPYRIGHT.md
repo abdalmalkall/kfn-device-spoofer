@@ -7,3 +7,7 @@ We do not claim ownership of Husk's Android runtime. The KFN changes in this rep
 For the original license text, consult the upstream LICENSE file. A copy is included in `/var/jb/usr/share/doc/kfn-droid/LICENSE` in the installed primary package. Users can use, modify, and redistribute the covered software under the GPL and respective component licenses.
 
 Alpha6 builds the app executable from the pinned [Husk source commit](https://github.com/Leviidev/Husk/tree/acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a) and [KFN's patch](husk-3.4-alpha6.patch). The Actions artifact includes the patched tree, license and build scripts in `KFN-Droid-alpha6-source.tar.gz`. The bundled QEMU library comes from the checksum-verified Husk 3.4 release. Its pinned QEMU fork and other dependency source locations are recorded in Husk's [sources.sh](https://github.com/Leviidev/Husk/blob/acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a/scripts/sources.sh), with the iOS changes in `patches/`, `src/ios-jit/` and `scripts/integrate_husk.sh` in the same tree. Existing component notices remain in the bundle.
+
+Alpha7 applies an additional [GPL-licensed patch](husk-3.4-alpha7.patch).
+The Actions source archive includes the pinned Husk tree, both patches, the
+transfer regression tests, and the build and packaging scripts.

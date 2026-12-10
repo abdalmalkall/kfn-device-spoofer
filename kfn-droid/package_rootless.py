@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 
 APP_ID = "com.kfn.droid"
 APP_NAME = "KFN Droid"
-VERSION = "0.1.0~alpha6"
+VERSION = "0.1.0~alpha7"
 ARCH = "iphoneos-arm64"
 APP_PATH = "var/jb/Applications/KFNDroid.app"
 HUSK_34_SHA256 = "3907f099d91411c24d703d825276102d2ba213c628cd6701fb977c25fe398fab"
@@ -278,7 +278,7 @@ def branding(app, source_build=False):
         ]
     with info_file.open("wb") as f:
         if source_build:
-            info["HuskBuildCommit"] = "acfd7bc-kfn-alpha6"
+            info["HuskBuildCommit"] = "acfd7bc-kfn-alpha7"
             info.pop("HuskBuildDate", None)
         plistlib.dump(info, f)
 
@@ -361,7 +361,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ipa", type=Path, required=True)
     parser.add_argument("--source-executable", type=Path,
-                        help="Husk host rebuilt from pinned source by build_alpha6.sh.")
+                        help="Husk host rebuilt from pinned source by build_alpha7.sh.")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--entitlements", type=Path, required=True)
     parser.add_argument("--license", type=Path, required=True)
@@ -373,7 +373,7 @@ def main():
     if args.allow_unverified != args.skip_sign:
         raise SystemExit("Unverified IPAs are supported only for unsigned test fixtures")
     if not args.skip_sign and args.source_executable is None:
-        raise SystemExit("Alpha6 requires the rebuilt host executable")
+        raise SystemExit("Alpha7 requires the rebuilt host executable")
     check_ipa(args.ipa, args.allow_unverified)
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -470,9 +470,9 @@ def main():
                 (notice / "SOURCE").write_text(
                     "Husk source: https://github.com/Leviidev/Husk/tree/"
                     "acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a\n"
-                    "KFN-Droid-alpha6-source.tar.gz accompanies the packages in Actions.\n"
+                    "KFN-Droid-alpha7-source.tar.gz accompanies the packages in Actions.\n"
                     "KFN branding / packager: "
-                    "https://github.com/abdalmalkall/kfn-device-spoofer/tree/kfn-droid-alpha6/kfn-droid\n"
+                    "https://github.com/abdalmalkall/kfn-device-spoofer/tree/kfn-droid-alpha7/kfn-droid\n"
                     "License: GPL-2.0-or-later; bundled libraries retain their own notices.\n")
             else:
                 write_control(stage, package, APP_NAME + " runtime",

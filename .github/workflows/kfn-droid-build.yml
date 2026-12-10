@@ -1,12 +1,13 @@
-name: Build KFN Droid alpha6 experimental packages
+name: Build KFN Droid alpha7 experimental packages
 
 on:
   push:
-    branches: [kfn-droid-alpha6]
+    branches: [kfn-droid-alpha7]
     paths:
       - "kfn-droid/**"
       - ".github/workflows/kfn-droid-build.yml"
   pull_request:
+    branches-ignore: [kfn-droid-alpha6]
     paths:
       - "kfn-droid/**"
       - ".github/workflows/kfn-droid-build.yml"
@@ -29,7 +30,7 @@ jobs:
       - name: Test Debian packaging
         run: |
           bash -n kfn-droid/build_development.sh
-          bash -n kfn-droid/build_alpha6.sh
+          bash -n kfn-droid/build_alpha7.sh
           python3 -m unittest discover -s kfn-droid -v
 
   package:
@@ -59,15 +60,24 @@ jobs:
 
       - name: Compile the patched Husk host
         run: |
-          bash kfn-droid/build_alpha6.sh "$RUNNER_TEMP/Husk-3.4.ipa" "$RUNNER_TEMP/kfn-alpha6"
+          bash kfn-droid/build_alpha7.sh "$RUNNER_TEMP/Husk-3.4.ipa" "$RUNNER_TEMP/kfn-alpha7"
+
+      - name: Exercise streaming, resume, integrity and installation
+        run: |
+          set -euo pipefail
+          xcrun swiftc -swift-version 5 -O \
+            "$RUNNER_TEMP/kfn-alpha7/Husk/src/app/Husk/KFNImageTransfer.swift" \
+            kfn-droid/tests/ImageTransferHarness.swift -o "$RUNNER_TEMP/kfn-transfer-test"
+          python3 -B kfn-droid/tests/test_image_transfer.py "$RUNNER_TEMP/kfn-transfer-test" \
+            2>&1 | tee "$RUNNER_TEMP/kfn-download-tests.txt"
 
       - name: Package, reassemble and verify the signed bundle
         run: |
           set -euo pipefail
-          husk="$RUNNER_TEMP/kfn-alpha6/Husk"
+          husk="$RUNNER_TEMP/kfn-alpha7/Husk"
           python3 kfn-droid/package_rootless.py \
             --ipa "$RUNNER_TEMP/Husk-3.4.ipa" \
-            --source-executable "$RUNNER_TEMP/kfn-alpha6/Husk-alpha6" \
+            --source-executable "$RUNNER_TEMP/kfn-alpha7/Husk-alpha7" \
             --entitlements "$husk/src/app/Husk/Husk.entitlements" \
             --license "$husk/LICENSE" \
             --out "$RUNNER_TEMP/kfn-droid-debs" | tee "$RUNNER_TEMP/kfn-droid-audit.txt"
@@ -77,9 +87,10 @@ jobs:
       - name: Upload five packages and source for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: KFN-Droid-rootless-alpha6
+          name: KFN-Droid-rootless-alpha7
           path: |
             ${{ runner.temp }}/kfn-droid-debs/*.deb
             ${{ runner.temp }}/kfn-droid-audit.txt
-            ${{ runner.temp }}/kfn-alpha6/KFN-Droid-alpha6-source.tar.gz
+            ${{ runner.temp }}/kfn-download-tests.txt
+            ${{ runner.temp }}/kfn-alpha7/KFN-Droid-alpha7-source.tar.gz
           if-no-files-found: error
