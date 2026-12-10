@@ -1,0 +1,148 @@
+name: Publish KFN Droid alpha8 to Sileo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kfn-droid/publish-alpha8.request"
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: kfn-package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out the exact release request
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Verify release request and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fxq 'KFN Droid 0.1.0~alpha8' kfn-droid/publish-alpha8.request
+          grep -Fxq 'VERSION = "0.1.0~alpha8"' kfn-droid/package_rootless.py
+          test -s kfn-droid/husk-3.4-alpha6.patch
+          test -s kfn-droid/husk-3.4-alpha7.patch
+          test -s kfn-droid/fix_alpha8.py
+          test -s kfn-droid/ar.lproj/Localizable.strings
+          test -s kfn-droid/build_alpha8.sh
+          bash -n kfn-droid/build_alpha8.sh
+          python3 -m unittest discover -s kfn-droid -v
+
+      - name: Download signed packages from pinned passing alpha8 build
+        uses: actions/download-artifact@v4
+        with:
+          repository: ${{ github.repository }}
+          run-id: 48534349758
+          github-token: ${{ github.token }}
+          name: KFN-Droid-rootless-alpha8
+          path: ${{ runner.temp }}/kfn-droid-alpha8
+
+      - name: Verify build provenance and Debian packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/48534349758")"
+          test "$(jq -r .head_sha <<< "$run")" = 93714d0af6b711e4f00f9db9cf8f556e2303b1f0
+          test "$(jq -r .status <<< "$run")" = completed
+          test "$(jq -r .conclusion <<< "$run")" = success
+          src="$RUNNER_TEMP/kfn-droid-alpha8"
+          dest="$RUNNER_TEMP/verified-alpha8"
+          mkdir -p "$dest"
+          echo "Downloaded artifact file layout:"
+          find "$src" -type f -printf '%P\n' | sort
+          test "$(find "$src" -type f -name 'KFN-Droid-alpha8-source.tar.gz' | wc -l | tr -d ' ')" = 1
+          test "$(find "$src" -type f -name 'kfn-droid-audit.txt' | wc -l | tr -d ' ')" = 1
+          test "$(find "$src" -type f -name 'kfn-download-tests.txt' | wc -l | tr -d ' ')" = 1
+          count="$(find "$src" -type f -name '*.deb' | wc -l | tr -d ' ')"
+          test "$count" = 5
+          test "$(jq -r .event <<< "$run")" = pull_request
+          artifact="$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/16400743602")"
+          test "$(jq -r .workflow_run.id <<< "$artifact")" = 48534349758
+          test "$(jq -r .digest <<< "$artifact")" = sha256:ecb6a7e0ce32cf3c0f611b3aad835c2bdc94380e193ceadc35f7482c49e6ed42
+          for id in com.kfn.droid com.kfn.droid.runtime1 com.kfn.droid.runtime2 com.kfn.droid.runtime3 com.kfn.droid.runtime4; do
+            deb="$(find "$src" -type f -name "${id}_0.1.0~alpha8_iphoneos-arm64.deb" -print -quit)"
+            test -n "$deb" && test -s "$deb"
+            test "$(dpkg-deb -f "$deb" Package)" = "$id"
+            test "$(dpkg-deb -f "$deb" Version)" = '0.1.0~alpha8'
+            test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm64
+            dpkg-deb --info "$deb" >/dev/null
+            cp "$deb" "$dest/"
+          done
+
+          (cd "$dest" && sha256sum -c <<'CHECKSUMS'
+          9e24a0c322cc5481db0416069b40d419c19c63af0dbc18194a43b20e93d90314  com.kfn.droid_0.1.0~alpha8_iphoneos-arm64.deb
+          f3d65bfbcfeb633ca46c21d838f3cfab6e14b5655b16293615b285712d374cfd  com.kfn.droid.runtime1_0.1.0~alpha8_iphoneos-arm64.deb
+          20a5ace939e4ed9aeee7b98b72ecd6ed556be5f7bcf8cbbcd905ce3dfc1b0733  com.kfn.droid.runtime2_0.1.0~alpha8_iphoneos-arm64.deb
+          323341f762b95c9d77b43242bb312ce94dd6d5f643c33eb15d9b646cac026fe8  com.kfn.droid.runtime3_0.1.0~alpha8_iphoneos-arm64.deb
+          8eefc20744147580483ec089a036194c576a67d6f5389e4cf63005c6b3205305  com.kfn.droid.runtime4_0.1.0~alpha8_iphoneos-arm64.deb
+          CHECKSUMS
+          )
+          source="$(find "$src" -type f -name 'KFN-Droid-alpha8-source.tar.gz' -print -quit)"
+          test -s "$source"
+          test "$(stat -c %s "$source")" -lt 100000000
+          gzip -t "$source"
+          mkdir -p docs/sources
+          cp "$source" docs/sources/KFN-Droid-alpha8-source.tar.gz
+
+      - name: Stage packages and verify Sileo index
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v dpkg-scanpackages >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y dpkg-dev
+          fi
+          mkdir -p docs/debs
+          cp "$RUNNER_TEMP/verified-alpha8/"*.deb docs/debs/
+          python3 scripts/update_apt.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          docs=Path("docs")
+          stanzas=[]
+          for block in (docs/"Packages").read_text().split("\n\n"):
+              if not block.strip():
+                  continue
+              stanzas.append(dict(line.split(": ", 1) for line in block.splitlines() if ": " in line))
+          for pkg in ["com.kfn.droid", *(f"com.kfn.droid.runtime{i}" for i in range(1,5))]:
+              entries=[s for s in stanzas if s.get("Package")==pkg and s.get("Version")=="0.1.0~alpha8"]
+              if len(entries)!=1:
+                  raise SystemExit(f"Expected one alpha8 index entry for {pkg}, found {len(entries)}")
+              entry=entries[0]
+              fn=docs/entry["Filename"].removeprefix("./")
+              if not fn.is_file():
+                  raise SystemExit(f"Missing indexed package: {fn}")
+              size=int(entry["Size"])
+              if fn.stat().st_size!=size:
+                  raise SystemExit(f"Index size mismatch: {fn}")
+              if hashlib.sha256(fn.read_bytes()).hexdigest()!=entry["SHA256"]:
+                  raise SystemExit(f"Index digest mismatch: {fn}")
+          print("Verified all five alpha8 APT entries, files, lengths, and checksums.")
+          PY
+
+      - name: Publish only alpha8 packages and shared repository metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/debs/com.kfn.droid*alpha8* docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release docs/sources/KFN-Droid-alpha8-source.tar.gz
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish KFN Droid 0.1.0~alpha8 to Sileo"
+            git fetch origin main
+            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+            git push origin HEAD:main
+          fi

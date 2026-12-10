@@ -217,3 +217,52 @@ idevicesyslog > kfn-alpha7-device/usb-syslog.txt
 idevicecrashreport --keep kfn-alpha7-device/reports
 find kfn-alpha7-device/reports -type f \( -iname '*JetsamEvent*' -o -iname '*Husk*' -o -iname '*KFNDroid*' \) -print
 ```
+
+
+## Experimental alpha8: Android logs first, Arabic localization second
+
+Alpha8 uses the exact pinned Husk 3.4 source and applies alpha6 and alpha7
+patches before running the audited \`fix_alpha8.py\` source edits. If any source
+anchor changes, the build fails rather than silently dropping a fix.
+
+### Runtime findings from the iPhone X alpha7 log
+
+The Android QCOW2 download completed and verified at 2,057,568,256 bytes.
+JIT executable memory and QEMU initialization passed. The guest reached
+72% / "Loading system overlays"; the log does not prove Android Home rendered.
+Around 420-430 MiB remained before jetsam toward the end, but a memory
+pressure sample is not a JetsamEvent or proof of termination.
+
+Manual "Save Android" failed because QEMU explicitly rejected migration of
+\`virtio-sound-device\`. Alpha8 tracks the sound device chosen at guest launch,
+does not attempt a blocking save with that non-migratable device attached,
+disables the Save buttons, and shows how to disable "Attach the sound device"
+under Performance and cold-boot before saving. It also avoids autosave in that
+configuration and stamps snapshots using the actual sound-device topology.
+This is a safe guard, not implementation of sound-device migration.
+
+Opening or dismissing the guest keyboard triggered repeated SwiftUI
+\`AttributeGraph: cycle detected\` messages. Alpha8 schedules UIKit
+first-responder changes after SwiftUI updates, and defers LogView scrolling
+while reducing the live tail to 300 lines. These mitigations require testing
+on the actual iPhone X; any remaining cycles should be captured in a full
+syslog and a reproducible keyboard/rotation sequence.
+
+### Arabic language support
+
+Alpha8 adds \`ar.lproj/Localizable.strings\` with all 433 keys from upstream
+Husk 3.4's existing localized-string reference, plus 57 KFN-specific strings,
+and an Arabic InfoPlist localization. Appearance settings gain a Language
+picker: Follow System, Arabic, or English. The root SwiftUI environment
+selects the locale and RTL direction accordingly, and diagnostic labels are
+localized through LocalizedStringKey.
+
+Static tests validate Arabic entries and printf placeholders. Not all
+hardcoded or dynamically assembled error messages are necessarily covered:
+a claim of "100% Arabic" requires a complete in-app screen/flow audit on iOS
+16.7.16, including sheets, notifications, accessibility text, and SDK-owned
+dialogs. The LineageOS guest language is configured separately inside Android;
+localizing the host does not translate third-party Android APKs.
+
+Do not delete or re-download installed Android disks while upgrading. Alpha8
+is an Actions-only test build until physical acceptance.

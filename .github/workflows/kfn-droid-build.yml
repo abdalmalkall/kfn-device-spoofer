@@ -1,8 +1,8 @@
-name: Build KFN Droid alpha7 experimental packages
+name: Build KFN Droid alpha8 experimental packages
 
 on:
   push:
-    branches: [kfn-droid-alpha7]
+    branches: [kfn-droid-alpha8-fix-and-arabic]
     paths:
       - "kfn-droid/**"
       - ".github/workflows/kfn-droid-build.yml"
@@ -30,8 +30,9 @@ jobs:
       - name: Test Debian packaging
         run: |
           bash -n kfn-droid/build_development.sh
-          bash -n kfn-droid/build_alpha7.sh
+          bash -n kfn-droid/build_alpha8.sh
           python3 -m unittest discover -s kfn-droid -v
+          python3 -m py_compile kfn-droid/fix_alpha8.py
 
       - name: Check transfer and resume on Ubuntu
         run: |
@@ -41,6 +42,7 @@ jobs:
           test "$(git -C "$husk" rev-parse HEAD)" = acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a
           git -C "$husk" apply "$PWD/kfn-droid/husk-3.4-alpha6.patch"
           git -C "$husk" apply "$PWD/kfn-droid/husk-3.4-alpha7.patch"
+          python3 "$PWD/kfn-droid/fix_alpha8.py" "$husk"
           swiftc -swift-version 5 -O "$husk/src/app/Husk/KFNImageTransfer.swift" \
             kfn-droid/tests/ImageTransferHarness.swift -o "$RUNNER_TEMP/kfn-transfer-test"
           python3 -B kfn-droid/tests/test_image_transfer.py "$RUNNER_TEMP/kfn-transfer-test"
@@ -72,13 +74,13 @@ jobs:
 
       - name: Compile the patched Husk host
         run: |
-          bash kfn-droid/build_alpha7.sh "$RUNNER_TEMP/Husk-3.4.ipa" "$RUNNER_TEMP/kfn-alpha7"
+          bash kfn-droid/build_alpha8.sh "$RUNNER_TEMP/Husk-3.4.ipa" "$RUNNER_TEMP/kfn-alpha8"
 
       - name: Exercise streaming, resume, integrity and installation
         run: |
           set -euo pipefail
           xcrun swiftc -swift-version 5 -O \
-            "$RUNNER_TEMP/kfn-alpha7/Husk/src/app/Husk/KFNImageTransfer.swift" \
+            "$RUNNER_TEMP/kfn-alpha8/Husk/src/app/Husk/KFNImageTransfer.swift" \
             kfn-droid/tests/ImageTransferHarness.swift -o "$RUNNER_TEMP/kfn-transfer-test"
           python3 -B kfn-droid/tests/test_image_transfer.py "$RUNNER_TEMP/kfn-transfer-test" \
             2>&1 | tee "$RUNNER_TEMP/kfn-download-tests.txt"
@@ -86,10 +88,10 @@ jobs:
       - name: Package, reassemble and verify the signed bundle
         run: |
           set -euo pipefail
-          husk="$RUNNER_TEMP/kfn-alpha7/Husk"
+          husk="$RUNNER_TEMP/kfn-alpha8/Husk"
           python3 kfn-droid/package_rootless.py \
             --ipa "$RUNNER_TEMP/Husk-3.4.ipa" \
-            --source-executable "$RUNNER_TEMP/kfn-alpha7/Husk-alpha7" \
+            --source-executable "$RUNNER_TEMP/kfn-alpha8/Husk-alpha8" \
             --entitlements "$husk/src/app/Husk/Husk.entitlements" \
             --license "$husk/LICENSE" \
             --out "$RUNNER_TEMP/kfn-droid-debs" | tee "$RUNNER_TEMP/kfn-droid-audit.txt"
@@ -99,10 +101,10 @@ jobs:
       - name: Upload five packages and source for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: KFN-Droid-rootless-alpha7
+          name: KFN-Droid-rootless-alpha8
           path: |
             ${{ runner.temp }}/kfn-droid-debs/*.deb
             ${{ runner.temp }}/kfn-droid-audit.txt
             ${{ runner.temp }}/kfn-download-tests.txt
-            ${{ runner.temp }}/kfn-alpha7/KFN-Droid-alpha7-source.tar.gz
+            ${{ runner.temp }}/kfn-alpha8/KFN-Droid-alpha8-source.tar.gz
           if-no-files-found: error
