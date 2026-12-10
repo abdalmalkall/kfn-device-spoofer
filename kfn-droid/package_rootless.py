@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build rootless KFN Droid .deb packages from the pinned, verified Husk IPA.
+"""Build rootless KFN Droid .deb packages from a pinned Husk 3.4 source build.
 
 The app is split into small dependency packages so every blob fits GitHub's
 100 MB file limit; Sileo installs them together as one application.
@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 
 APP_ID = "com.kfn.droid"
 APP_NAME = "KFN Droid"
-VERSION = "0.1.0~alpha5"
+VERSION = "0.1.0~alpha6"
 ARCH = "iphoneos-arm64"
 APP_PATH = "var/jb/Applications/KFNDroid.app"
 HUSK_34_SHA256 = "3907f099d91411c24d703d825276102d2ba213c628cd6701fb977c25fe398fab"
@@ -259,7 +259,7 @@ def ipa_relative_path(relative, mode):
     return path
 
 
-def branding(app):
+def branding(app, source_build=False):
     info_file = app / "Info.plist"
     with info_file.open("rb") as f:
         info = plistlib.load(f)
@@ -277,6 +277,9 @@ def branding(app):
             for identifier in info["BGTaskSchedulerPermittedIdentifiers"]
         ]
     with info_file.open("wb") as f:
+        if source_build:
+            info["HuskBuildCommit"] = "acfd7bc-kfn-alpha6"
+            info.pop("HuskBuildDate", None)
         plistlib.dump(info, f)
 
     for strings in app.glob("*.lproj/InfoPlist.strings"):
@@ -357,16 +360,20 @@ def emit(stage, output, package):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ipa", type=Path, required=True)
+    parser.add_argument("--source-executable", type=Path,
+                        help="Husk host rebuilt from pinned source by build_alpha6.sh.")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--entitlements", type=Path, required=True)
     parser.add_argument("--license", type=Path, required=True)
     parser.add_argument("--allow-unverified", action="store_true",
-                        help="Local testing only; CI must never use this.")
+                        help="Unsigned test fixtures only; CI never uses this.")
     parser.add_argument("--skip-sign", action="store_true",
                         help="Local test fixtures only; CI must never use this.")
     args = parser.parse_args()
-    if args.skip_sign and not args.allow_unverified:
-        raise SystemExit("--skip-sign is for unverified local test fixtures only")
+    if args.allow_unverified != args.skip_sign:
+        raise SystemExit("Unverified IPAs are supported only for unsigned test fixtures")
+    if not args.skip_sign and args.source_executable is None:
+        raise SystemExit("Alpha6 requires the rebuilt host executable")
     check_ipa(args.ipa, args.allow_unverified)
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -395,7 +402,14 @@ def main():
                     target.chmod(unix_mode & 0o777)
                 compressed[path.as_posix()] = member.compress_size
         app = payload / "KFNDroid.app"
-        branding(app)
+        if args.source_executable is not None:
+            pl = plistlib.loads((app / "Info.plist").read_bytes())
+            host = app / pl["CFBundleExecutable"]
+            if sha256(host) == sha256(args.source_executable):
+                raise SystemExit("Source executable matches the unmodified release executable")
+            print("Rebuilt host SHA256:", sha256(args.source_executable))
+            shutil.copyfile(args.source_executable, host)
+        branding(app, source_build=args.source_executable is not None)
         normalize_permissions(app)
         signing_input = temp / "rootless.entitlements"
         if not args.skip_sign:
@@ -427,6 +441,8 @@ def main():
             weights[-1] += weight
         if groups == [[]]:
             groups = []
+        if not args.skip_sign and len(groups) != 4:
+            raise SystemExit(f"Expected four runtime packages, got {len(groups)}")
         runtime_names = [f"{APP_ID}.runtime{i}" for i in range(1, len(groups) + 1)]
         stages = []
         for i, files in enumerate([base] + groups):
@@ -452,9 +468,11 @@ def main():
                 notice.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(args.license, notice / "LICENSE")
                 (notice / "SOURCE").write_text(
-                    "Husk source: https://github.com/Leviidev/Husk/tree/3.4\n"
+                    "Husk source: https://github.com/Leviidev/Husk/tree/"
+                    "acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a\n"
+                    "KFN-Droid-alpha6-source.tar.gz accompanies the packages in Actions.\n"
                     "KFN branding / packager: "
-                    "https://github.com/abdalmalkall/kfn-device-spoofer/tree/main/kfn-droid\n"
+                    "https://github.com/abdalmalkall/kfn-device-spoofer/tree/kfn-droid-alpha6/kfn-droid\n"
                     "License: GPL-2.0-or-later; bundled libraries retain their own notices.\n")
             else:
                 write_control(stage, package, APP_NAME + " runtime",
