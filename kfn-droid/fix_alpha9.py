@@ -8,9 +8,9 @@ from fix_alpha8 import change
 def fix(root):
     change(root, "src/app/Husk/QemuRunner.swift", [
         ("    private var machineSmp: Int {\n        GuestImage.shared.hasShippedSnapshot ? GuestImage.shared.snapshotPins.smp\n                                            : GuestImage.defaultSmp\n    }", "    private var machineSmp: Int {\n        if KFNGuestDisplay.constrainedMemory { return 2 }\n        return GuestImage.shared.hasShippedSnapshot ? GuestImage.shared.snapshotPins.smp\n                                            : GuestImage.defaultSmp\n    }"),
-        ("let target = available > 0 ? max(1024, min(1536, available - 512)) : 1024", "let target = available >= 1792 ? 1280 : 1024"),
-        ("\"kfn-anonymous-v1-\" + machineStamp", "\"kfn-anonymous-v2-smp2-\" + machineStamp"),
-        ("let floorMiB = 350", "let floorMiB = KFNGuestDisplay.constrainedMemory ? 220 : 350"),
+        ("let target = available > 0 ? max(1024, min(1536, available - 512)) : 1024", "let target = 1024"),
+        ("\"kfn-anonymous-v1-\" + machineStamp", "\"kfn-anonymous-v3-smp2-\" + machineStamp"),
+        ("let floorMiB = 350", "let floorMiB = KFNGuestDisplay.constrainedMemory ? 350 : 350"),
         ("let newSize = max(768, QemuRunner.balloonTargetMiB\n                                         ?? QemuRunner.shared.lastGuestMiB) - shortfall", "let minimum = KFNGuestDisplay.constrainedMemory ? 1024 : 768\n                    let current = QemuRunner.balloonTargetMiB ?? QemuRunner.shared.lastGuestMiB\n                    let newSize = max(minimum, current - shortfall)"),
         ("if newSize >= 768, newSize != QemuRunner.balloonTargetMiB {", "if newSize < current, newSize != QemuRunner.balloonTargetMiB {"),
         ("if QemuRunner.shared.verbosity != .normal || line.contains(\"Kernel panic\")", "if line.contains(\"received SIGKILL\"), line.contains(\"Service 'zygote'\") {\n                        HuskLog.log(\"guest\", \"Android framework restarted: \\(line)\")\n                        DispatchQueue.main.async {\n                            QemuRunner.shared.kfnFailure = \"Android framework restarted during boot. See guest serial log.\"\n                        }\n                    }\n                    if QemuRunner.shared.verbosity != .normal || line.contains(\"Kernel panic\")"),
