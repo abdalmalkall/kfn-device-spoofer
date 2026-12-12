@@ -2,9 +2,10 @@ name: Build KFN Droid alpha9 experimental packages
 
 on:
   push:
-    branches: [main]
+    branches: [main, kfn-droid-alpha10-boot-recovery]
     paths:
-      - "kfn-droid/publish-alpha9.request"
+      - "kfn-droid/**"
+      - ".github/workflows/kfn-droid-build.yml"
   pull_request:
     paths:
       - "kfn-droid/**"
