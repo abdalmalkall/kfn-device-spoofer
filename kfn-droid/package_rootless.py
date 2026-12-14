@@ -215,6 +215,13 @@ def verify_packages(packages, destination, source_app, entitlements, skip_sign):
         run("dpkg-deb", "--extract", str(package), str(destination))
     app = destination / APP_PATH
     verify_permissions(app)
+    # A split package must not introduce files that were absent from the
+    # staged signed bundle, even if every expected file still checks out.
+    expected_files = {path.relative_to(source_app) for path in source_app.rglob("*") if path.is_file()}
+    packaged_files = {path.relative_to(app) for path in app.rglob("*") if path.is_file()}
+    unexpected = packaged_files - expected_files
+    if unexpected:
+        raise SystemExit(f"Unexpected packaged file: {sorted(unexpected, key=str)[0]}")
     for source in source_app.rglob("*"):
         if source.is_file():
             relative = source.relative_to(source_app)
