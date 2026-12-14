@@ -292,3 +292,25 @@ Testing gates: unit tests, Swift image-transfer regression harness, macOS
 source build, signed Debian package audit and archive verification in GitHub
 Actions. Device-specific Android boot, app compatibility, battery usage and
 stability remain unverified without physical iPhone acceptance.
+
+
+## Alpha11 — factory reset of KFN Droid's local data
+
+Settings > KFN Droid > Factory Reset contains a destructive **Erase All KFN Droid
+Data** button. The user must explicitly type `RESET` and confirm. The action
+*queues* a wipe; the user must fully close KFN Droid in the app switcher and
+reopen it. The reset runs before Husk logs or the Android emulator start.
+
+The reset deletes the contents of KFN Droid's own iOS sandbox Documents,
+Library, and tmp directories, including downloaded Android images and
+snapshots, installed APKs and translation-layer games, saves, local downloads,
+logs, and preferences. It does **not** delete the app bundle, other iOS apps'
+data, shared Keychain entries, or data held by remote account services.
+Nothing is deleted merely by opening the Settings page. If a local deletion
+fails, the reset request is retained for the next cold launch instead of
+claiming a full reset.
+
+This is a one-way operation. Make external backups before requesting it.
+The reset helper is tested on temporary sandbox fixtures in Swift on CI, but
+device acceptance is still required for real on-device resets and for
+Subway Surfers memory-pressure behavior.
