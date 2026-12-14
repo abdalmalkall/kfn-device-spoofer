@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 
 APP_ID = "com.kfn.droid"
 APP_NAME = "KFN Droid"
-VERSION = "0.1.0~alpha10"
+VERSION = "0.1.0~alpha11"
 ARCH = "iphoneos-arm64"
 APP_PATH = "var/jb/Applications/KFNDroid.app"
 HUSK_34_SHA256 = "3907f099d91411c24d703d825276102d2ba213c628cd6701fb977c25fe398fab"
@@ -289,7 +289,7 @@ def branding(app, source_build=False):
         ]
     with info_file.open("wb") as f:
         if source_build:
-            info["HuskBuildCommit"] = "acfd7bc-kfn-alpha10"
+            info["HuskBuildCommit"] = "acfd7bc-kfn-alpha11"
             info.pop("HuskBuildDate", None)
         plistlib.dump(info, f)
 
@@ -372,7 +372,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ipa", type=Path, required=True)
     parser.add_argument("--source-executable", type=Path,
-                        help="Husk host rebuilt from pinned source by build_alpha10.sh.")
+                        help="Husk host rebuilt from pinned source by build_alpha11.sh.")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--entitlements", type=Path, required=True)
     parser.add_argument("--license", type=Path, required=True)
@@ -495,7 +495,7 @@ def main():
                 (notice / "SOURCE").write_text(
                     "Husk source: https://github.com/Leviidev/Husk/tree/"
                     "acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a\n"
-                    "KFN-Droid-alpha10-source.tar.gz: https://abdalmalkall.github.io/kfn-device-spoofer/sources/KFN-Droid-alpha10-source.tar.gz\n"
+                    "KFN-Droid-alpha11-source.tar.gz: https://abdalmalkall.github.io/kfn-device-spoofer/sources/KFN-Droid-alpha11-source.tar.gz\n"
                     "KFN branding / packager: "
                     "https://github.com/abdalmalkall/kfn-device-spoofer/tree/main/kfn-droid\n"
                     "License: GPL-2.0-or-later; bundled libraries retain their own notices.\n")
