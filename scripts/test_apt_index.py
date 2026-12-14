@@ -93,7 +93,9 @@ def check_payloads(packages):
         control = subprocess.check_output(
             ["dpkg-deb", "-f", str(path), "Package", "Version", "Architecture"], text=True
         ).splitlines()
-        if control != [identity, fields["Version"], "iphoneos-arm64"]:
+        expected = [f"Package: {identity}", f"Version: {fields['Version']}",
+                    "Architecture: iphoneos-arm64"]
+        if control != expected:
             fail(f"{identity}: package control differs from APT index")
 
 
