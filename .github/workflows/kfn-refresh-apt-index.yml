@@ -5,12 +5,16 @@ on:
     paths:
       - "scripts/update_apt.py"
       - "scripts/test_apt_index.py"
+      - "scripts/prune_old_debs.py"
+      - "scripts/test_prune_old_debs.py"
       - ".github/workflows/kfn-refresh-apt-index.yml"
   push:
     branches: [main]
     paths:
       - "scripts/update_apt.py"
       - "scripts/test_apt_index.py"
+      - "scripts/prune_old_debs.py"
+      - "scripts/test_prune_old_debs.py"
       - ".github/workflows/kfn-refresh-apt-index.yml"
   workflow_dispatch:
 
@@ -45,8 +49,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/update_apt.py scripts/test_apt_index.py
+          python3 -m py_compile scripts/update_apt.py scripts/test_apt_index.py scripts/prune_old_debs.py
+          python3 -m unittest discover -s scripts -p 'test_prune_old_debs.py' -v
           python3 scripts/update_apt.py
+          python3 scripts/prune_old_debs.py
           python3 scripts/test_apt_index.py
 
       - name: Publish metadata only on main
@@ -57,6 +63,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release
+          git add -A docs/debs
           if ! git diff --cached --quiet; then
             git commit -m "Refresh KFN Sileo APT metadata (current package versions)"
             git fetch origin main

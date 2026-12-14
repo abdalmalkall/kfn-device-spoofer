@@ -27,8 +27,9 @@ for deb in debs:
     if not supported or arch != "iphoneos-arm64":
         raise SystemExit(f"Unexpected package or architecture: {deb.name} ({pkg}, {arch})")
 
-# Sileo/APT should see one current candidate per package. Historic .deb files
-# stay in docs/debs for rollback, but do not flood Packages with old versions.
+# Sileo/APT should see one current candidate per package. Published old .debs
+# are pruned separately after index verification to keep GitHub Pages below 1 GB.
+# Historical builds remain recoverable from Git history.
 # dpkg-scanpackages without -m selects the highest Debian version itself.
 raw = subprocess.check_output(
     ["dpkg-scanpackages", "debs", "/dev/null"], cwd=docs
