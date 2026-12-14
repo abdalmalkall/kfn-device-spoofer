@@ -12,7 +12,7 @@ class FactoryResetIntegrationTests(unittest.TestCase):
         source = root / "src/app/Husk"
         source.mkdir(parents=True)
         app = source / "HuskApp.swift"
-        app.write_text("    init() {\n        HuskLog.start()\n    }\n")
+        app.write_text("    func application() {\n        _ = Downloads.shared\n    }\n    init() {\n        HuskLog.start()\n    }\n")
         settings = source / "SettingsTab.swift"
         settings.write_text(
             '                Section {\n'
@@ -28,6 +28,7 @@ class FactoryResetIntegrationTests(unittest.TestCase):
             fix(root)
             self.assertLess(app.read_text().index("KFNFactoryReset.performIfRequested()"),
                             app.read_text().index("HuskLog.start()"))
+            self.assertIn("        _ = KFNFactoryReset.performIfRequested()\n        _ = Downloads.shared", app.read_text())
             text = settings.read_text()
             self.assertIn('row(KFNFactoryResetSettings(), "trash.slash.fill"', text)
             self.assertIn('Section("KFN Droid")', text)
