@@ -16,7 +16,8 @@ permissions:
 
 concurrency:
   group: kfn-droid-${{ github.ref }}
-  cancel-in-progress: true
+  # Do not cancel a build while GitHub is acquiring a macOS runner.
+  cancel-in-progress: false
 
 jobs:
   tests:
@@ -57,7 +58,9 @@ jobs:
 
   package:
     needs: tests
-    runs-on: macos-26
+    # Intel-hosted macOS uses a separate pool from Apple Silicon; both support
+    # cross-compiling arm64 iOS binaries with Xcode 26.3.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -73,8 +76,19 @@ jobs:
           sparse-checkout: |
             kfn-droid
 
+      - name: Inspect macOS runner and verify iOS toolchain
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          test "$(uname -m)" = x86_64
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          df -h .
+
       - name: Install build tools
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           xcodebuild -version
           brew install dpkg xcodegen
