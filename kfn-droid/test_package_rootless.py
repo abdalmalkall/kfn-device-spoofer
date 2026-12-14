@@ -148,6 +148,37 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "Packaged file mode changed: Frameworks/Renderer"):
                 verify_packages([], extracted, source, None, skip_sign=True)
 
+    def test_reassembled_payload_rejects_changed_bytes_with_same_mode(self):
+        # Detect corruption even when a resource keeps its original size/mode.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = root / "original"
+            packaged = root / "reassembled" / APP_PATH
+            original.mkdir(parents=True)
+            packaged.mkdir(parents=True)
+            files = {
+                "Info.plist": (plistlib.dumps({"CFBundleExecutable": "Husk"}), 0o644),
+                "Husk": (b"fixture-host", 0o755),
+                "resource.bin": (b"original data", 0o644),
+            }
+            for relative, (payload, mode) in files.items():
+                for parent in (original, packaged):
+                    target = parent / relative
+                    target.write_bytes(payload)
+                    target.chmod(mode)
+
+            verify_packages([], root / "reassembled", original, None, skip_sign=True)
+            injected = packaged / "untrusted.bin"
+            injected.write_bytes(b"unexpected package payload")
+            with self.assertRaisesRegex(SystemExit, "Unexpected packaged file: untrusted.bin"):
+                verify_packages([], root / "reassembled", original, None, skip_sign=True)
+            injected.unlink()
+            corrupt = packaged / "resource.bin"
+            corrupt.write_bytes(b"modified data")
+            self.assertEqual(corrupt.stat().st_size, (original / "resource.bin").stat().st_size)
+            with self.assertRaisesRegex(SystemExit, "Packaged file content changed: resource.bin"):
+                verify_packages([], root / "reassembled", original, None, skip_sign=True)
+
     def test_dyld_checks_host_and_extension_as_separate_processes(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory)
