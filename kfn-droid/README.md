@@ -266,3 +266,29 @@ localizing the host does not translate third-party Android APKs.
 
 Do not delete or re-download installed Android disks while upgrading. Alpha8
 is an Actions-only test build until physical acceptance.
+
+
+## Alpha10 — safe-profile preferences and verified package payload
+
+Alpha10 is an experimental maintenance update, not proof that Android boots to an
+interactive launcher on iPhone X. It carries the alpha9 image transfer, JIT,
+keyboard and low-memory patches.
+
+- **First-launch settings:** on memory-constrained devices, the safe profile
+  now fills in *missing* sound, custom-resolution, resolution and density
+  preferences only. Existing user preferences are preserved. The original
+  alpha9 migration marker remains unchanged so upgrading does not reset
+  previously configured settings.
+- **Packaging integrity:** each reassembled Debian package payload is checked
+  against the staged signed application for extra files, file modes, and SHA-256
+  of every file before publication.
+- **Distribution:** the build produces a new version of the app and four
+  exact-version runtime packages; Sileo will not report an upgrade until all
+  five packages and the refreshed APT index are explicitly published.
+- **User data:** the update must not remove or recreate existing Android
+  system images, userdata, UEFI variables, or app-specific containers.
+
+Testing gates: unit tests, Swift image-transfer regression harness, macOS
+source build, signed Debian package audit and archive verification in GitHub
+Actions. Device-specific Android boot, app compatibility, battery usage and
+stability remain unverified without physical iPhone acceptance.
