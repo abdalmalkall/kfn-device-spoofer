@@ -27,8 +27,11 @@ for deb in debs:
     if not supported or arch != "iphoneos-arm64":
         raise SystemExit(f"Unexpected package or architecture: {deb.name} ({pkg}, {arch})")
 
+# Sileo/APT should see one current candidate per package. Historic .deb files
+# stay in docs/debs for rollback, but do not flood Packages with old versions.
+# dpkg-scanpackages without -m selects the highest Debian version itself.
 raw = subprocess.check_output(
-    ["dpkg-scanpackages", "-m", "debs", "/dev/null"], cwd=docs
+    ["dpkg-scanpackages", "debs", "/dev/null"], cwd=docs
 ).decode("utf-8")
 base = "https://abdalmalkall.github.io/kfn-device-spoofer/"
 out = []
@@ -36,9 +39,6 @@ for stanza in raw.strip().split("\n\n"):
     if not stanza.strip():
         continue
     stanza = re.sub(r"(?m)^(Icon|Depiction):.*\n?", "", stanza)
-    stanza = stanza.replace(
-        "\n", "\n", 1
-    )
     is_droid = re.search(r"(?m)^Package: com\.kfn\.droid(?:\.runtime[0-9]+)?$", stanza) is not None
     depiction = "kfn-droid.html" if is_droid else "depiction.html"
     out.append(stanza + f"\nIcon: {base}CydiaIcon.png\nDepiction: {base}{depiction}")

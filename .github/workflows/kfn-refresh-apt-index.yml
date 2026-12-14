@@ -1,0 +1,67 @@
+name: Refresh and verify KFN Sileo indexes
+
+on:
+  pull_request:
+    paths:
+      - "scripts/update_apt.py"
+      - "scripts/test_apt_index.py"
+      - ".github/workflows/kfn-refresh-apt-index.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/update_apt.py"
+      - "scripts/test_apt_index.py"
+      - ".github/workflows/kfn-refresh-apt-index.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kfn-apt-refresh-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  indexes:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: ${{ github.event_name != 'pull_request' }}
+
+      - name: Install Debian scan tools if absent
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v dpkg-scanpackages >/dev/null || ! command -v dpkg-deb >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y dpkg-dev
+          fi
+
+      - name: Refresh current package candidates and verify metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/update_apt.py scripts/test_apt_index.py
+          python3 scripts/update_apt.py
+          python3 scripts/test_apt_index.py
+
+      - name: Publish metadata only on main
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh KFN Sileo APT metadata (current package versions)"
+            git fetch origin main
+            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+            git push origin HEAD:main
+          else
+            echo "APT metadata is already current."
+          fi
