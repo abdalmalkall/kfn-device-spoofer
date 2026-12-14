@@ -14,13 +14,13 @@ def fix(root: Path) -> None:
             "        HuskLog.start()\n",
         ),
     ])
-    // UIApplicationDelegate may reconnect background downloads before SwiftUI
-    // presents its first view. The call is idempotent after HuskApp.init().
+    # UIApplicationDelegate may reconnect downloads before the SwiftUI view.
+    # This is idempotent when HuskApp.init() has already performed the reset.
     change(root, "src/app/Husk/HuskApp.swift", [
         (
-            "        _ = Downloads.shared\\n",
-            "        _ = KFNFactoryReset.performIfRequested()\\n"
-            "        _ = Downloads.shared\\n",
+            "        _ = Downloads.shared\n",
+            "        _ = KFNFactoryReset.performIfRequested()\n"
+            "        _ = Downloads.shared\n",
         ),
     ])
     change(root, "src/app/Husk/SettingsTab.swift", [
