@@ -168,6 +168,11 @@ class PackageTests(unittest.TestCase):
                     target.chmod(mode)
 
             verify_packages([], root / "reassembled", original, None, skip_sign=True)
+            injected = packaged / "untrusted.bin"
+            injected.write_bytes(b"unexpected package payload")
+            with self.assertRaisesRegex(SystemExit, "Unexpected packaged file: untrusted.bin"):
+                verify_packages([], root / "reassembled", original, None, skip_sign=True)
+            injected.unlink()
             corrupt = packaged / "resource.bin"
             corrupt.write_bytes(b"modified data")
             self.assertEqual(corrupt.stat().st_size, (original / "resource.bin").stat().st_size)
