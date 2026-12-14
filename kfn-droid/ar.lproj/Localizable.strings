@@ -504,3 +504,15 @@
 "Preparing Android Home…" = "جار تجهيز الشاشة الرئيسية لأندرويد…";
 
 "Android framework restarted during boot. See guest serial log." = "أعيد تشغيل خدمات أندرويد أثناء الإقلاع. راجع سجل النظام.";
+
+/* KFN Droid alpha11 factory reset */
+"Factory Reset" = "إعادة ضبط المصنع";
+"Erase all local KFN Droid data" = "مسح جميع بيانات KFN Droid المحلية";
+"Erase All KFN Droid Data" = "مسح جميع بيانات KFN Droid";
+"Reset scheduled. Fully close KFN Droid from the app switcher, then reopen it to erase its data." = "تم جدولة إعادة الضبط. أغلق KFN Droid تماما من مبدل التطبيقات ثم افتحه مجددا لمسح بياناته.";
+"Deletes KFN Droid's local Android images, snapshots, downloaded APKs, games, save data, logs, preferences and caches. Cannot be undone. Does not erase iOS data, other applications, shared Keychain items or online accounts." = "يحذف أنظمة أندرويد المحفوظة والنسخ الفورية وملفات APK والألعاب وملفات الحفظ والسجلات والإعدادات والذاكرة المؤقتة الخاصة بـ KFN Droid. لا يمكن التراجع. لن يحذف بيانات iOS أو التطبيقات الأخرى أو عناصر سلسلة المفاتيح المشتركة أو الحسابات على الإنترنت.";
+"Permanently erase all KFN Droid data?" = "هل تريد حذف جميع بيانات KFN Droid نهائيا؟";
+"Type RESET" = "اكتب RESET للتأكيد";
+"Erase on Next Launch" = "الحذف عند الفتح القادم";
+"Unable to schedule reset. Your data has not been erased." = "تعذر جدولة إعادة الضبط. لم يتم حذف بياناتك.";
+"Type RESET to confirm. Then fully close and reopen KFN Droid. All local app data and installed Android files will be deleted before the app starts. This cannot be undone." = "اكتب RESET للتأكيد، ثم أغلق KFN Droid تماما وأعد فتحه. سيتم حذف كل بيانات التطبيق المحلية وملفات أندرويد قبل تشغيل التطبيق. لا يمكن التراجع.";
