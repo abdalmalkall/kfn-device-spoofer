@@ -25,6 +25,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # The repository contains hundreds of MB of historical .deb files.
+          # Test/build jobs only need the source tree; publishing keeps a full checkout.
+          filter: blob:none
+          sparse-checkout: |
+            kfn-droid
       - name: Test Debian packaging
         run: |
           bash -n kfn-droid/build_development.sh
@@ -59,6 +64,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # The repository contains hundreds of MB of historical .deb files.
+          # Test/build jobs only need the source tree; publishing keeps a full checkout.
+          filter: blob:none
+          sparse-checkout: |
+            kfn-droid
 
       - name: Install build tools
         timeout-minutes: 5
