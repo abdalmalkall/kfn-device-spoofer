@@ -29,6 +29,13 @@ footer{margin-top:24px;font-size:13px;color:#8aa3be}
 </div>
 <h2>رابط المصدر</h2>
 <div class="url">https://abdalmalkall.github.io/kfn-device-spoofer/</div>
+<h2>KFN Droid — Android على iPhone</h2>
+<p>تطبيق Android التجريبي منفصل عن KFN Device Spoofer. <strong>آخر إصدار مسجل في المصدر:</strong> <span id="droid-latest">جارٍ قراءة فهرس الحزم</span>.</p>
+<div class="btns">
+<a class="btn" href="sileo://package/com.kfn.droid">عرض KFN Droid في Sileo</a>
+<a class="btn secondary" href="kfn-droid.html">تفاصيل KFN Droid</a>
+</div>
+<p class="small">إذا لم تظهر الحزمة بعد تحديث المصادر، ابحث عن <code dir="ltr">com.kfn.droid</code> داخل Sileo. يتطلب التثبيت بيئة Rootless متوافقة، والتطبيق ما زال تجريبيا.</p>
 <h2>الإصدارات المحفوظة</h2>
 <p id="versions">جارٍ تحميل الإصدارات</p>
 <h2>قبل التثبيت</h2>
@@ -43,14 +50,22 @@ try{
  const response=await fetch("./Packages",{cache:"no-store"});
  if(!response.ok)throw new Error("HTTP "+response.status);
  const text=await response.text();
- const versions=Array.from(text.matchAll(/^Version:\s*(\S+)\s*$/gm),m=>m[1]);
- if(!versions.length)throw new Error("No versions");
- versions.sort((a,b)=>a.localeCompare(b,"en",{numeric:true}));
- document.getElementById("latest").textContent=versions[versions.length-1];
- document.getElementById("versions").textContent=versions.join(" | ");
+ const stanzas=text.trim().split(/\n\s*\n/);
+ const packages=stanzas.map(stanza=>Object.fromEntries(stanza.split("\n").map(line=>{
+   const sep=line.indexOf(": ");
+   return sep<0?null:[line.slice(0,sep),line.slice(sep+2)];
+ }).filter(Boolean)));
+ const available=(id)=>packages.filter(pkg=>pkg.Package===id).map(pkg=>pkg.Version).filter(Boolean);
+ const sortVersions=(versions)=>versions.sort((a,b)=>a.localeCompare(b,"en",{numeric:true}));
+ const spoofer=sortVersions(available("com.roboa.ios26spoofer"));
+ const droid=sortVersions(available("com.kfn.droid"));
+ document.getElementById("latest").textContent=spoofer.length?spoofer[spoofer.length-1]:"غير متوفر";
+ document.getElementById("versions").textContent=spoofer.join(" | ")||"لا توجد إصدارات";
+ document.getElementById("droid-latest").textContent=droid.length?droid[droid.length-1]:"غير متوفر";
 }catch(err){
  document.getElementById("latest").textContent="راجع ملف Packages";
  document.getElementById("versions").textContent="تعذر قراءة قائمة الإصدارات";
+ document.getElementById("droid-latest").textContent="تعذر قراءة الإصدار";
 }
 })();
 </script>
