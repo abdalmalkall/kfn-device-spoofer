@@ -223,6 +223,10 @@ def verify_packages(packages, destination, source_app, entitlements, skip_sign):
                 raise SystemExit(f"Missing packaged file: {relative}")
             if stat.S_IMODE(packaged.stat().st_mode) != stat.S_IMODE(source.stat().st_mode):
                 raise SystemExit(f"Packaged file mode changed: {relative}")
+            # The split Debian archives must reproduce every original app byte,
+            # including non-executable runtime resources not covered by code signing.
+            if sha256(packaged) != sha256(source):
+                raise SystemExit(f"Packaged file content changed: {relative}")
     if skip_sign:
         return
     audit_macho(app)
