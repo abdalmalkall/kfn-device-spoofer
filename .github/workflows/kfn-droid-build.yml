@@ -1,10 +1,10 @@
-name: Build KFN Droid alpha10 experimental packages
+name: Build KFN Droid alpha11 experimental packages
 
 on:
   push:
     branches: [main]
     paths:
-      - "kfn-droid/publish-alpha10.request"
+      - "kfn-droid/publish-alpha11.request"
   pull_request:
     paths:
       - "kfn-droid/**"
@@ -33,9 +33,11 @@ jobs:
       - name: Test Debian packaging
         run: |
           bash -n kfn-droid/build_development.sh
-          bash -n kfn-droid/build_alpha10.sh
+          bash -n kfn-droid/build_alpha11.sh
           python3 -m unittest discover -s kfn-droid -v
-          python3 -m py_compile kfn-droid/fix_alpha8.py kfn-droid/fix_alpha9.py kfn-droid/fix_alpha10.py
+          swiftc -swift-version 5 -O kfn-droid/KFNFactoryReset.swift kfn-droid/tests/FactoryResetHarness.swift -o "$RUNNER_TEMP/kfn-factory-reset-test"
+          "$RUNNER_TEMP/kfn-factory-reset-test"
+          python3 -m py_compile kfn-droid/fix_alpha8.py kfn-droid/fix_alpha9.py kfn-droid/fix_alpha10.py kfn-droid/fix_alpha11.py
 
       - name: Check transfer and resume on Ubuntu
         run: |
@@ -48,6 +50,7 @@ jobs:
           python3 "$PWD/kfn-droid/fix_alpha8.py" "$husk"
           python3 "$PWD/kfn-droid/fix_alpha9.py" "$husk"
           python3 "$PWD/kfn-droid/fix_alpha10.py" "$husk"
+          python3 "$PWD/kfn-droid/fix_alpha11.py" "$husk"
           swiftc -swift-version 5 -O "$husk/src/app/Husk/KFNImageTransfer.swift" \
             kfn-droid/tests/ImageTransferHarness.swift -o "$RUNNER_TEMP/kfn-transfer-test"
           python3 -B kfn-droid/tests/test_image_transfer.py "$RUNNER_TEMP/kfn-transfer-test"
@@ -84,13 +87,13 @@ jobs:
 
       - name: Compile the patched Husk host
         run: |
-          bash kfn-droid/build_alpha10.sh "$RUNNER_TEMP/Husk-3.4.ipa" "$RUNNER_TEMP/kfn-alpha10"
+          bash kfn-droid/build_alpha11.sh "$RUNNER_TEMP/Husk-3.4.ipa" "$RUNNER_TEMP/kfn-alpha11"
 
       - name: Exercise streaming, resume, integrity and installation
         run: |
           set -euo pipefail
           xcrun swiftc -swift-version 5 -O \
-            "$RUNNER_TEMP/kfn-alpha10/Husk/src/app/Husk/KFNImageTransfer.swift" \
+            "$RUNNER_TEMP/kfn-alpha11/Husk/src/app/Husk/KFNImageTransfer.swift" \
             kfn-droid/tests/ImageTransferHarness.swift -o "$RUNNER_TEMP/kfn-transfer-test"
           python3 -B kfn-droid/tests/test_image_transfer.py "$RUNNER_TEMP/kfn-transfer-test" \
             2>&1 | tee "$RUNNER_TEMP/kfn-download-tests.txt"
@@ -98,10 +101,10 @@ jobs:
       - name: Package, reassemble and verify the signed bundle
         run: |
           set -euo pipefail
-          husk="$RUNNER_TEMP/kfn-alpha10/Husk"
+          husk="$RUNNER_TEMP/kfn-alpha11/Husk"
           python3 kfn-droid/package_rootless.py \
             --ipa "$RUNNER_TEMP/Husk-3.4.ipa" \
-            --source-executable "$RUNNER_TEMP/kfn-alpha10/Husk-alpha10" \
+            --source-executable "$RUNNER_TEMP/kfn-alpha11/Husk-alpha11" \
             --entitlements "$husk/src/app/Husk/Husk.entitlements" \
             --license "$husk/LICENSE" \
             --out "$RUNNER_TEMP/kfn-droid-debs" | tee "$RUNNER_TEMP/kfn-droid-audit.txt"
@@ -111,12 +114,12 @@ jobs:
       - name: Upload five packages and source for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: KFN-Droid-rootless-alpha10
+          name: KFN-Droid-rootless-alpha11
           path: |
             ${{ runner.temp }}/kfn-droid-debs/*.deb
             ${{ runner.temp }}/kfn-droid-audit.txt
             ${{ runner.temp }}/kfn-download-tests.txt
-            ${{ runner.temp }}/kfn-alpha10/KFN-Droid-alpha10-source.tar.gz
+            ${{ runner.temp }}/kfn-alpha11/KFN-Droid-alpha11-source.tar.gz
           if-no-files-found: error
 
   publish:
@@ -137,22 +140,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fxq 'KFN Droid 0.1.0~alpha10' kfn-droid/publish-alpha10.request
-          grep -Fxq 'VERSION = "0.1.0~alpha10"' kfn-droid/package_rootless.py
+          grep -Fxq 'KFN Droid 0.1.0~alpha11' kfn-droid/publish-alpha11.request
+          grep -Fxq 'VERSION = "0.1.0~alpha11"' kfn-droid/package_rootless.py
           test -s kfn-droid/husk-3.4-alpha6.patch
           test -s kfn-droid/husk-3.4-alpha7.patch
-          test -s kfn-droid/fix_alpha10.py
+          test -s kfn-droid/fix_alpha11.py
+          test -s kfn-droid/KFNFactoryReset.swift
+          test -s kfn-droid/KFNFactoryResetSettings.swift
           test -s kfn-droid/ar.lproj/Localizable.strings
-          test -s kfn-droid/build_alpha10.sh
-          bash -n kfn-droid/build_alpha10.sh
+          test -s kfn-droid/build_alpha11.sh
+          bash -n kfn-droid/build_alpha11.sh
           python3 -m unittest discover -s kfn-droid -v
 
-      - name: Download signed packages from pinned passing alpha10 build
+      - name: Download signed packages from pinned passing alpha11 build
         uses: actions/download-artifact@v4
         with:
           repository: ${{ github.repository }}
-          name: KFN-Droid-rootless-alpha10
-          path: ${{ runner.temp }}/kfn-droid-alpha10
+          name: KFN-Droid-rootless-alpha11
+          path: ${{ runner.temp }}/kfn-droid-alpha11
 
       - name: Verify build provenance and Debian packages
         shell: bash
@@ -161,21 +166,21 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          src="$RUNNER_TEMP/kfn-droid-alpha10"
-          dest="$RUNNER_TEMP/verified-alpha10"
+          src="$RUNNER_TEMP/kfn-droid-alpha11"
+          dest="$RUNNER_TEMP/verified-alpha11"
           mkdir -p "$dest"
           echo "Downloaded artifact file layout:"
           find "$src" -type f -printf '%P\n' | sort
-          test "$(find "$src" -type f -name 'KFN-Droid-alpha10-source.tar.gz' | wc -l | tr -d ' ')" = 1
+          test "$(find "$src" -type f -name 'KFN-Droid-alpha11-source.tar.gz' | wc -l | tr -d ' ')" = 1
           test "$(find "$src" -type f -name 'kfn-droid-audit.txt' | wc -l | tr -d ' ')" = 1
           test "$(find "$src" -type f -name 'kfn-download-tests.txt' | wc -l | tr -d ' ')" = 1
           count="$(find "$src" -type f -name '*.deb' | wc -l | tr -d ' ')"
           test "$count" = 5
           for id in com.kfn.droid com.kfn.droid.runtime1 com.kfn.droid.runtime2 com.kfn.droid.runtime3 com.kfn.droid.runtime4; do
-            deb="$(find "$src" -type f -name "${id}_0.1.0~alpha10_iphoneos-arm64.deb" -print -quit)"
+            deb="$(find "$src" -type f -name "${id}_0.1.0~alpha11_iphoneos-arm64.deb" -print -quit)"
             test -n "$deb" && test -s "$deb"
             test "$(dpkg-deb -f "$deb" Package)" = "$id"
-            test "$(dpkg-deb -f "$deb" Version)" = '0.1.0~alpha10'
+            test "$(dpkg-deb -f "$deb" Version)" = '0.1.0~alpha11'
             test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm64
             dpkg-deb --info "$deb" >/dev/null
             cp "$deb" "$dest/"
@@ -188,12 +193,12 @@ jobs:
             test "${#expected}" = 64
             printf '%s  %s\n' "$expected" "$deb" | sha256sum -c -
           done
-          source="$(find "$src" -type f -name 'KFN-Droid-alpha10-source.tar.gz' -print -quit)"
+          source="$(find "$src" -type f -name 'KFN-Droid-alpha11-source.tar.gz' -print -quit)"
           test -s "$source"
           test "$(stat -c %s "$source")" -lt 100000000
           gzip -t "$source"
           mkdir -p docs/sources
-          cp "$source" docs/sources/KFN-Droid-alpha10-source.tar.gz
+          cp "$source" docs/sources/KFN-Droid-alpha11-source.tar.gz
 
       - name: Stage packages and verify Sileo index
         shell: bash
@@ -204,7 +209,7 @@ jobs:
             sudo apt-get install -y dpkg-dev
           fi
           mkdir -p docs/debs
-          cp "$RUNNER_TEMP/verified-alpha10/"*.deb docs/debs/
+          cp "$RUNNER_TEMP/verified-alpha11/"*.deb docs/debs/
           python3 scripts/update_apt.py
           python3 scripts/prune_old_debs.py
           python3 scripts/test_apt_index.py
@@ -218,9 +223,9 @@ jobs:
                   continue
               stanzas.append(dict(line.split(": ", 1) for line in block.splitlines() if ": " in line))
           for pkg in ["com.kfn.droid", *(f"com.kfn.droid.runtime{i}" for i in range(1,5))]:
-              entries=[s for s in stanzas if s.get("Package")==pkg and s.get("Version")=="0.1.0~alpha10"]
+              entries=[s for s in stanzas if s.get("Package")==pkg and s.get("Version")=="0.1.0~alpha11"]
               if len(entries)!=1:
-                  raise SystemExit(f"Expected one alpha10 index entry for {pkg}, found {len(entries)}")
+                  raise SystemExit(f"Expected one alpha11 index entry for {pkg}, found {len(entries)}")
               entry=entries[0]
               fn=docs/entry["Filename"].removeprefix("./")
               if not fn.is_file():
@@ -230,19 +235,19 @@ jobs:
                   raise SystemExit(f"Index size mismatch: {fn}")
               if hashlib.sha256(fn.read_bytes()).hexdigest()!=entry["SHA256"]:
                   raise SystemExit(f"Index digest mismatch: {fn}")
-          print("Verified all five alpha10 APT entries, files, lengths, and checksums.")
+          print("Verified all five alpha11 APT entries, files, lengths, and checksums.")
           PY
 
-      - name: Publish only alpha10 packages and shared repository metadata
+      - name: Publish only alpha11 packages and shared repository metadata
         shell: bash
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A docs/debs docs/Packages docs/Packages.gz docs/Packages.bz2 docs/Release
-          git add docs/sources/KFN-Droid-alpha10-source.tar.gz
+          git add docs/sources/KFN-Droid-alpha11-source.tar.gz
           if ! git diff --cached --quiet; then
-            git commit -m "Publish KFN Droid 0.1.0~alpha10 to Sileo"
+            git commit -m "Publish KFN Droid 0.1.0~alpha11 to Sileo"
             git fetch origin main
             test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
             git push origin HEAD:main
