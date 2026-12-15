@@ -17,7 +17,7 @@ Pinned upstream: Husk 3.4, commit `acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a`.
 1. Pin the CI builder to `macos-26-intel`, keep superseding work from silently canceling an active build, check the selected Xcode and iPhoneOS SDK, allow Intel Homebrew source-install time, and verify `dpkg-deb` / `xcodegen`.
 2. Schedule destructive factory reset only after typing `RESET`; scope the wipe to the app sandbox's `Documents`, `Library`, and `tmp` data. Preflight the sandbox roots and reject root/marker symlinks before wiping. **Never** delete arbitrary iOS or other application data.
 3. On an interrupted/incomplete factory reset, present a retry/recovery screen instead of initializing QEMU or downloaded games with partially erased local state; skip reconnecting background downloads until the reset completes. Retry still requires a cold relaunch.
-4. On memory-constrained iPhones, prevent the full-screen translation-layer launcher **and floating game window** from starting a game while Android/QEMU is already running. Show an actionable warning without shutting down Android or discarding its state. Running games alone may still be limited by physical RAM or game requirements.
+4. On memory-constrained iPhones, prevent the full-screen translation-layer launcher **and floating game window** from starting a game while Android/QEMU is already running. Also block the reverse order: prevent QEMU starting after a native Android game has already loaded into the same process. Show a warning without deleting game data or Android snapshots. Running games alone may still be limited by physical RAM or game requirements.
 5. Add Swift reset-boundary and symlink regression checks, Python integration checks for startup ordering / both game entry points, and Arabic localizations.
 
 ## Verification gates
@@ -28,7 +28,7 @@ Pinned upstream: Husk 3.4, commit `acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a`.
 - [ ] Real iPhone X: upgrade from Alpha10 with **no accidental loss** of Android disks/snapshots, games, saves, or preferences.
 - [ ] Real iPhone X: factory-reset confirmation and successful cold-launch wipe; separately simulate a failed wipe and confirm that QEMU/downloads never start before recovery.
 - [ ] Real iPhone X: JIT route, app launch, guest boot and restore, APK imports, downloads/pause/resume, keyboard, rotation and Arabic RTL flow.
-- [ ] Real iPhone X: test a native game **with Android not running**, then test trying to launch it while Android is running; verify no simultaneous high-RAM workload.
+- [ ] Real iPhone X: test a native game **with Android not running**, then try both unsafe launch orders (Android → game and game → Android); verify no simultaneous high-RAM workload.
 - [ ] Investigate Subway Surfers independent RAM usage and obtain an iOS JetsamEvent if termination repeats; **do not promise every Unity game will run on 3 GB RAM**.
 - [ ] Verify Sileo `Packages` index and each dependency for the release; publish only with an explicit release request after passing device acceptance.
 
