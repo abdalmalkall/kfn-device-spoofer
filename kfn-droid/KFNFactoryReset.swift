@@ -19,8 +19,17 @@ enum KFNFactoryReset {
         (try? String(contentsOf: marker(in: home), encoding: .utf8)) == markerValue
     }
 
+    private static func isSymbolicLink(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+    }
+
     static func request(in home: URL = appHome) throws {
         let library = home.appendingPathComponent("Library", isDirectory: true)
+        // Do not create a reset marker outside the app container through a
+        // substituted home or Library symlink.
+        guard !isSymbolicLink(home), !isSymbolicLink(library) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
         try markerValue.write(to: marker(in: home), atomically: true, encoding: .utf8)
     }
@@ -32,13 +41,20 @@ enum KFNFactoryReset {
         guard isRequested(in: home) else { return false }
         let fm = FileManager.default
         let resetMarker = marker(in: home).standardizedFileURL
+        // Verify every root before removing even the first file. In particular,
+        // a replaced tmp or Library symlink must not cause a partial reset.
+        guard !isSymbolicLink(home), !isSymbolicLink(resetMarker) else { return false }
         for folder in ["Documents", "Library", "tmp"] {
             let directory = home.appendingPathComponent(folder, isDirectory: true)
             guard fm.fileExists(atPath: directory.path) else { continue }
-            // Refuse to follow a symlink replacing a sandbox root.
-            if (try? directory.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
+            guard !isSymbolicLink(directory),
+                  (try? directory.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
                 return false
             }
+        }
+        for folder in ["Documents", "Library", "tmp"] {
+            let directory = home.appendingPathComponent(folder, isDirectory: true)
+            guard fm.fileExists(atPath: directory.path) else { continue }
             guard let entries = try? fm.contentsOfDirectory(at: directory,
                                                              includingPropertiesForKeys: nil) else {
                 return false
