@@ -523,3 +523,8 @@
 "Fully close and reopen KFN Droid to continue." = "أغلق تطبيق KFN Droid تماما ثم افتحه مجددا للمتابعة.";
 "Android is paused because some local files could not be erased. Your reset request is still pending." = "تم إيقاف تشغيل أندرويد لأن بعض الملفات المحلية لم تُحذف. طلب إعادة الضبط ما زال معلقا.";
 "Retry Factory Reset" = "إعادة محاولة ضبط المصنع";
+
+/* Alpha11 low-memory Android/native-game interlock */
+"Android Already Running" = "أندرويد يعمل بالفعل";
+"This iPhone cannot safely run the Android emulator and a game together. Fully close KFN Droid, reopen it without starting Android, then launch the game. You can disable Android auto-start in Settings > JIT & Sideload." = "هذا الآيفون لا يستطيع تشغيل محاكي أندرويد واللعبة معا بأمان بسبب محدودية الذاكرة. أغلق KFN Droid تماما ثم افتحه دون تشغيل أندرويد وشغّل اللعبة. يمكنك تعطيل تشغيل أندرويد تلقائيا من الإعدادات > JIT والتحميل الجانبي.";
+"Back to Library" = "العودة إلى المكتبة";
