@@ -504,3 +504,35 @@
 "Preparing Android Home…" = "جار تجهيز الشاشة الرئيسية لأندرويد…";
 
 "Android framework restarted during boot. See guest serial log." = "أعيد تشغيل خدمات أندرويد أثناء الإقلاع. راجع سجل النظام.";
+
+/* KFN Droid alpha11 factory reset */
+"Factory Reset" = "إعادة ضبط المصنع";
+"Erase all local KFN Droid data" = "مسح جميع بيانات KFN Droid المحلية";
+"Erase All KFN Droid Data" = "مسح جميع بيانات KFN Droid";
+"Reset scheduled. Fully close KFN Droid from the app switcher, then reopen it to erase its data." = "تم جدولة إعادة الضبط. أغلق KFN Droid تماما من مبدل التطبيقات ثم افتحه مجددا لمسح بياناته.";
+"Deletes KFN Droid's local Android images, snapshots, downloaded APKs, games, save data, logs, preferences and caches. Cannot be undone. Does not erase iOS data, other applications, shared Keychain items or online accounts." = "يحذف أنظمة أندرويد المحفوظة والنسخ الفورية وملفات APK والألعاب وملفات الحفظ والسجلات والإعدادات والذاكرة المؤقتة الخاصة بـ KFN Droid. لا يمكن التراجع. لن يحذف بيانات iOS أو التطبيقات الأخرى أو عناصر سلسلة المفاتيح المشتركة أو الحسابات على الإنترنت.";
+"Permanently erase all KFN Droid data?" = "هل تريد حذف جميع بيانات KFN Droid نهائيا؟";
+"Type RESET" = "اكتب RESET للتأكيد";
+"Erase on Next Launch" = "الحذف عند الفتح القادم";
+"Unable to schedule reset. Your data has not been erased." = "تعذر جدولة إعادة الضبط. لم يتم حذف بياناتك.";
+"Type RESET to confirm. Then fully close and reopen KFN Droid. All local app data and installed Android files will be deleted before the app starts. This cannot be undone." = "اكتب RESET للتأكيد، ثم أغلق KFN Droid تماما وأعد فتحه. سيتم حذف كل بيانات التطبيق المحلية وملفات أندرويد قبل تشغيل التطبيق. لا يمكن التراجع.";
+
+/* Alpha11 reset recovery when local deletion fails */
+"Factory Reset Completed" = "اكتملت إعادة ضبط المصنع";
+"Factory Reset Incomplete" = "لم تكتمل إعادة ضبط المصنع";
+"Fully close and reopen KFN Droid to continue." = "أغلق تطبيق KFN Droid تماما ثم افتحه مجددا للمتابعة.";
+"Android is paused because some local files could not be erased. Your reset request is still pending." = "تم إيقاف تشغيل أندرويد لأن بعض الملفات المحلية لم تُحذف. طلب إعادة الضبط ما زال معلقا.";
+"Retry Factory Reset" = "إعادة محاولة ضبط المصنع";
+
+/* Alpha11 low-memory Android/native-game interlock */
+"Android Already Running" = "أندرويد يعمل بالفعل";
+"This iPhone cannot safely run the Android emulator and a game together. Fully close KFN Droid, reopen it without starting Android, then launch the game. You can disable Android auto-start in Settings > JIT & Sideload." = "هذا الآيفون لا يستطيع تشغيل محاكي أندرويد واللعبة معا بأمان بسبب محدودية الذاكرة. أغلق KFN Droid تماما ثم افتحه دون تشغيل أندرويد وشغّل اللعبة. يمكنك تعطيل تشغيل أندرويد تلقائيا من الإعدادات > JIT والتحميل الجانبي.";
+"Back to Library" = "العودة إلى المكتبة";
+
+/* Alpha11 windowed game memory guard */
+"Close KFN Droid fully and reopen it without starting Android to run a game on this iPhone." = "أغلق KFN Droid تماما ثم افتحه مجددا دون تشغيل أندرويد لتشغيل لعبة على هذا الآيفون.";
+"Close Window" = "إغلاق النافذة";
+
+/* Alpha11 reverse memory guard */
+"Game Already Loaded" = "توجد لعبة محمّلة بالفعل";
+"A native Android game is loaded. Fully close and reopen KFN Droid before starting Android." = "توجد لعبة أندرويد محمّلة في الذاكرة. أغلق KFN Droid تماما ثم افتحه مجددا قبل تشغيل محاكي أندرويد.";
