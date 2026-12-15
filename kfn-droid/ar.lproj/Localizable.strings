@@ -528,3 +528,7 @@
 "Android Already Running" = "أندرويد يعمل بالفعل";
 "This iPhone cannot safely run the Android emulator and a game together. Fully close KFN Droid, reopen it without starting Android, then launch the game. You can disable Android auto-start in Settings > JIT & Sideload." = "هذا الآيفون لا يستطيع تشغيل محاكي أندرويد واللعبة معا بأمان بسبب محدودية الذاكرة. أغلق KFN Droid تماما ثم افتحه دون تشغيل أندرويد وشغّل اللعبة. يمكنك تعطيل تشغيل أندرويد تلقائيا من الإعدادات > JIT والتحميل الجانبي.";
 "Back to Library" = "العودة إلى المكتبة";
+
+/* Alpha11 windowed game memory guard */
+"Close KFN Droid fully and reopen it without starting Android to run a game on this iPhone." = "أغلق KFN Droid تماما ثم افتحه مجددا دون تشغيل أندرويد لتشغيل لعبة على هذا الآيفون.";
+"Close Window" = "إغلاق النافذة";
