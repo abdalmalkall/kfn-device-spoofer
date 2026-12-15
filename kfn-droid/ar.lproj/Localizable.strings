@@ -516,3 +516,10 @@
 "Erase on Next Launch" = "الحذف عند الفتح القادم";
 "Unable to schedule reset. Your data has not been erased." = "تعذر جدولة إعادة الضبط. لم يتم حذف بياناتك.";
 "Type RESET to confirm. Then fully close and reopen KFN Droid. All local app data and installed Android files will be deleted before the app starts. This cannot be undone." = "اكتب RESET للتأكيد، ثم أغلق KFN Droid تماما وأعد فتحه. سيتم حذف كل بيانات التطبيق المحلية وملفات أندرويد قبل تشغيل التطبيق. لا يمكن التراجع.";
+
+/* Alpha11 reset recovery when local deletion fails */
+"Factory Reset Completed" = "اكتملت إعادة ضبط المصنع";
+"Factory Reset Incomplete" = "لم تكتمل إعادة ضبط المصنع";
+"Fully close and reopen KFN Droid to continue." = "أغلق تطبيق KFN Droid تماما ثم افتحه مجددا للمتابعة.";
+"Android is paused because some local files could not be erased. Your reset request is still pending." = "تم إيقاف تشغيل أندرويد لأن بعض الملفات المحلية لم تُحذف. طلب إعادة الضبط ما زال معلقا.";
+"Retry Factory Reset" = "إعادة محاولة ضبط المصنع";
