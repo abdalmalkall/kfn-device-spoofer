@@ -57,6 +57,40 @@ def fix(root: Path) -> None:
             "        HuskLog.log(\"downloads\", \"woken for background download events\")\n",
         ),
     ])
+    # On a 3 GB iPhone, QEMU plus a native Android game can drive iOS
+    # headroom to near zero. Never start the translation layer while the
+    # Android guest is active; do not stop or discard the user's Android VM.
+    change(root, "src/app/Husk/TranslationLayer.swift", [
+        (
+            'struct TLAttemptView: View {\n    let app: TLApp\n',
+            'struct TLAttemptView: View {\n    let app: TLApp\n'
+            '    @ObservedObject private var emulator = QemuRunner.shared\n'
+            '    @Environment(\\.dismiss) private var dismiss\n',
+        ),
+        (
+            '            .onAppear { TranslationLayerStore.shared.markPlayed(app); Playtime.begin("tl:" + app.id) }\n',
+            '            .onAppear {\n'
+            '                if !(KFNGuestDisplay.constrainedMemory && emulator.isRunning) {\n'
+            '                    TranslationLayerStore.shared.markPlayed(app)\n'
+            '                    Playtime.begin("tl:" + app.id)\n'
+            '                }\n'
+            '            }\n',
+        ),
+        (
+            '        // Every game the native runtime drives -- Unity included -- gets the same full-screen game screen.\n'
+            '        if app.report?.webKind != nil {',
+            '        // A game would otherwise share the 3 GB iPhone X budget with QEMU.\n'
+            '        if KFNGuestDisplay.constrainedMemory && emulator.isRunning {\n'
+            '            VStack(spacing: 16) {\n'
+            '                Label("Android Already Running", systemImage: "memorychip")\n'
+            '                    .font(.headline)\n'
+            '                Text("This iPhone cannot safely run the Android emulator and a game together. Fully close KFN Droid, reopen it without starting Android, then launch the game. You can disable Android auto-start in Settings > JIT & Sideload.")\n'
+            '                    .multilineTextAlignment(.center)\n'
+            '                Button("Back to Library") { dismiss() }\n'
+            '            }.padding()\n'
+            '        } else if app.report?.webKind != nil {',
+        ),
+    ])
     change(root, "src/app/Husk/SettingsTab.swift", [
         (
             '                Section {\n'
