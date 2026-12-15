@@ -59,3 +59,33 @@ struct KFNFactoryResetSettings: View {
         }
     }
 }
+
+ 
+/// When any part of a confirmed reset fails, keep the user out of the native
+/// runtime and Android disks until the pending wipe can finish safely.
+/// A completed retry requires a cold relaunch before normal initialization.
+struct KFNFactoryResetRecoveryView: View {
+    @State private var resetCompleted = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: resetCompleted ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 44))
+                .foregroundStyle(resetCompleted ? .green : .orange)
+            if resetCompleted {
+                Text("Factory Reset Completed").font(.title2.bold())
+                Text("Fully close and reopen KFN Droid to continue.")
+                    .multilineTextAlignment(.center)
+            } else {
+                Text("Factory Reset Incomplete").font(.title2.bold())
+                Text("Android is paused because some local files could not be erased. Your reset request is still pending.")
+                    .multilineTextAlignment(.center)
+                Button("Retry Factory Reset", role: .destructive) {
+                    resetCompleted = KFNFactoryReset.performIfRequested()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(24)
+    }
+}
