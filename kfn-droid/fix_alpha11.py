@@ -57,6 +57,25 @@ def fix(root: Path) -> None:
             "        HuskLog.log(\"downloads\", \"woken for background download events\")\n",
         ),
     ])
+    # Also block the reverse launch order: game first, Android second.
+    # Native game engines keep loaded libraries and GPU memory for the process
+    # lifetime, even after their view disappears.
+    change(root, "src/app/Husk/ContentView.swift", [
+        (
+            '        started = true\n        router.androidStarted = true\n        QemuRunner.shared.start()',
+            '        if KFNGuestDisplay.constrainedMemory,\n'
+            '           husk_native_loaded_apk() != nil,\n'
+            '           husk_unity_state() != Int32(HUSK_UNITY_IDLE) {\n'
+            '            let message = "A native Android game is loaded. Fully close and reopen KFN Droid before starting Android."\n'
+            '            runner.kfnFailure = message\n'
+            '            HuskLog.log("ui", message)\n'
+            '            host.say("Game Already Loaded", message, good: false)\n'
+            '            booting = false\n'
+            '            return\n'
+            '        }\n'
+            '        started = true\n        router.androidStarted = true\n        QemuRunner.shared.start()',
+        ),
+    ])
     # On a 3 GB iPhone, QEMU plus a native Android game can drive iOS
     # headroom to near zero. Never start the translation layer while the
     # Android guest is active; do not stop or discard the user's Android VM.
