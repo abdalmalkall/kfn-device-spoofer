@@ -91,6 +91,33 @@ def fix(root: Path) -> None:
             '        } else if app.report?.webKind != nil {',
         ),
     ])
+    # The floating-window launcher bypasses TLAttemptView, so apply the same
+    # non-destructive memory guard before its native UIView is constructed.
+    change(root, "src/app/Husk/AppWindows.swift", [
+        (
+            'private struct AppWindow: View {\n    let app: TLApp\n    let container: CGSize\n',
+            'private struct AppWindow: View {\n    let app: TLApp\n    let container: CGSize\n'
+            '    @ObservedObject private var emulator = QemuRunner.shared\n',
+        ),
+        (
+            '        .onAppear {\n            if app.report?.webKind == nil { CrashReport.gameStarted(app) }\n',
+            '        .onAppear {\n'
+            '            guard !(KFNGuestDisplay.constrainedMemory && emulator.isRunning) else { return }\n'
+            '            if app.report?.webKind == nil { CrashReport.gameStarted(app) }\n',
+        ),
+        (
+            '    @ViewBuilder private var content: some View {\n        if app.report?.webKind != nil {',
+            '    @ViewBuilder private var content: some View {\n'
+            '        if KFNGuestDisplay.constrainedMemory && emulator.isRunning {\n'
+            '            VStack(spacing: 10) {\n'
+            '                Text("Android Already Running").font(.headline)\n'
+            '                Text("Close KFN Droid fully and reopen it without starting Android to run a game on this iPhone.")\n'
+            '                    .multilineTextAlignment(.center)\n'
+            '                Button("Close Window") { windows.close() }\n'
+            '            }.padding()\n'
+            '        } else if app.report?.webKind != nil {',
+        ),
+    ])
     change(root, "src/app/Husk/SettingsTab.swift", [
         (
             '                Section {\n'
