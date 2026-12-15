@@ -58,6 +58,16 @@ struct HuskApp: App {
     }
 }
 ''')
+        content = source / "ContentView.swift"
+        content.write_text('''struct ContentView: View {
+    private func start() {
+        started = true
+        router.androidStarted = true
+        QemuRunner.shared.start()
+        showGuestScreen = true
+    }
+}
+''')
         windows = source / "AppWindows.swift"
         windows.write_text('''private struct AppWindow: View {
     let app: TLApp
@@ -98,6 +108,12 @@ struct HuskApp: App {
             self.assertIn('Label("Android Already Running"', translation)
             self.assertIn('Button("Back to Library") { dismiss() }', translation)
             self.assertIn("} else if app.report?.webKind != nil {", translation)
+            content = (root / "src/app/Husk/ContentView.swift").read_text()
+            self.assertIn("husk_native_loaded_apk() != nil", content)
+            self.assertIn("husk_unity_state() != Int32(HUSK_UNITY_IDLE)", content)
+            self.assertIn('host.say("Game Already Loaded"', content)
+            self.assertLess(content.index("husk_native_loaded_apk()"),
+                            content.index("QemuRunner.shared.start()"))
             windows = (root / "src/app/Husk/AppWindows.swift").read_text()
             self.assertIn("if KFNGuestDisplay.constrainedMemory && emulator.isRunning", windows)
             self.assertIn('Button("Close Window") { windows.close() }', windows)
