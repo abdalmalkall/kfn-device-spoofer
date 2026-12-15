@@ -58,6 +58,13 @@ struct FactoryResetHarness {
         precondition(fm.fileExists(atPath: keep.path))
         precondition(fm.fileExists(atPath: outsideDir.appendingPathComponent("user-save").path))
         try fm.removeItem(at: tmp)
+        // Broken symlinks are reported as nonexistent by fileExists(atPath:),
+        // but must also block the wipe to avoid leaving a dangerous redirect.
+        try fm.createSymbolicLink(at: tmp, withDestinationURL: base.appendingPathComponent("MissingTarget"))
+        precondition(!KFNFactoryReset.performIfRequested(in: home))
+        precondition(fm.fileExists(atPath: keep.path))
+        precondition(KFNFactoryReset.isRequested(in: home))
+        try fm.removeItem(at: tmp)
         try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
         precondition(KFNFactoryReset.performIfRequested(in: home))
         precondition(!fm.fileExists(atPath: keep.path))
