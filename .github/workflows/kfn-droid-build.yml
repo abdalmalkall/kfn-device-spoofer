@@ -16,8 +16,9 @@ permissions:
 
 concurrency:
   group: kfn-droid-${{ github.ref }}
-  # Do not cancel a build while GitHub is acquiring a macOS runner.
-  cancel-in-progress: false
+  # Test only the newest PR revision; do not cancel protected main release
+  # runs. A stale macOS build must not hold the latest fixes in the queue.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   tests:
