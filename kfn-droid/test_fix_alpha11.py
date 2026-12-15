@@ -39,6 +39,25 @@ struct HuskApp: App {
     }
 }
 ''')
+        tl = source / "TranslationLayer.swift"
+        tl.write_text('''struct TLAttemptView: View {
+    let app: TLApp
+
+    var body: some View {
+        content
+            .onAppear { TranslationLayerStore.shared.markPlayed(app); Playtime.begin("tl:" + app.id) }
+            .onDisappear { Playtime.end("tl:" + app.id) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        // Every game the native runtime drives -- Unity included -- gets the same full-screen game screen.
+        if app.report?.webKind != nil {
+            WebAppScreenView(app: app)
+        }
+    }
+}
+''')
         settings = source / "SettingsTab.swift"
         settings.write_text(
             '                Section {\n'
@@ -53,6 +72,11 @@ struct HuskApp: App {
             app, settings = self.fixture(root)
             fix(root)
             source = app.read_text()
+            translation = (root / "src/app/Husk/TranslationLayer.swift").read_text()
+            self.assertIn("if KFNGuestDisplay.constrainedMemory && emulator.isRunning", translation)
+            self.assertIn('Label("Android Already Running"', translation)
+            self.assertIn('Button("Back to Library") { dismiss() }', translation)
+            self.assertIn("} else if app.report?.webKind != nil {", translation)
             self.assertIn(
                 "        kfnResetBlocked = resetRequested && !resetSucceeded\n"
                 "        if kfnResetBlocked { return }\n"
