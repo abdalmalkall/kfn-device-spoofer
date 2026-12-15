@@ -58,6 +58,27 @@ struct HuskApp: App {
     }
 }
 ''')
+        windows = source / "AppWindows.swift"
+        windows.write_text('''private struct AppWindow: View {
+    let app: TLApp
+    let container: CGSize
+    @ObservedObject private var windows = AppWindows.shared
+
+    var body: some View {
+        Color.black
+        .onAppear {
+            if app.report?.webKind == nil { CrashReport.gameStarted(app) }
+            model.start()
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if app.report?.webKind != nil {
+            WebAppSurface(app: app)
+        }
+    }
+}
+''')
         settings = source / "SettingsTab.swift"
         settings.write_text(
             '                Section {\n'
@@ -77,6 +98,10 @@ struct HuskApp: App {
             self.assertIn('Label("Android Already Running"', translation)
             self.assertIn('Button("Back to Library") { dismiss() }', translation)
             self.assertIn("} else if app.report?.webKind != nil {", translation)
+            windows = (root / "src/app/Husk/AppWindows.swift").read_text()
+            self.assertIn("if KFNGuestDisplay.constrainedMemory && emulator.isRunning", windows)
+            self.assertIn('Button("Close Window") { windows.close() }', windows)
+            self.assertIn("guard !(KFNGuestDisplay.constrainedMemory && emulator.isRunning) else { return }", windows)
             self.assertIn(
                 "        kfnResetBlocked = resetRequested && !resetSucceeded\n"
                 "        if kfnResetBlocked { return }\n"
