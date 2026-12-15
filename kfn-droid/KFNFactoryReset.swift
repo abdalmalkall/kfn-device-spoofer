@@ -46,9 +46,11 @@ enum KFNFactoryReset {
         guard !isSymbolicLink(home), !isSymbolicLink(resetMarker) else { return false }
         for folder in ["Documents", "Library", "tmp"] {
             let directory = home.appendingPathComponent(folder, isDirectory: true)
+            // A dangling symlink appears nonexistent to fileExists(atPath:).
+            // Check the link first, so it cannot survive a claimed full wipe.
+            guard !isSymbolicLink(directory) else { return false }
             guard fm.fileExists(atPath: directory.path) else { continue }
-            guard !isSymbolicLink(directory),
-                  (try? directory.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
+            guard (try? directory.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
                 return false
             }
         }
