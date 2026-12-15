@@ -39,6 +39,42 @@ struct FactoryResetHarness {
                          atomically: true, encoding: .utf8)
         precondition(!KFNFactoryReset.performIfRequested(in: home))
         precondition(fm.fileExists(atPath: home.appendingPathComponent("Documents/keep.dat").path))
-        print("PASS: pending-only reset, all local directories, no outside deletion, invalid marker ignored")
+        // A symlink substituted for tmp must stop the reset *before* even the
+        // first Documents file is deleted; it must never touch another app.
+        let invalid = home.appendingPathComponent("Library/.kfn-factory-reset-requested")
+        try fm.removeItem(at: invalid)
+        let outsideDir = base.appendingPathComponent("AnotherApp", isDirectory: true)
+        try fm.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+        try "outside".write(to: outsideDir.appendingPathComponent("user-save"),
+                               atomically: true, encoding: .utf8)
+        let keep = home.appendingPathComponent("Documents/preserve-on-failed-reset")
+        try "keep".write(to: keep, atomically: true, encoding: .utf8)
+        try KFNFactoryReset.request(in: home)
+        let tmp = home.appendingPathComponent("tmp")
+        try fm.removeItem(at: tmp)
+        try fm.createSymbolicLink(at: tmp, withDestinationURL: outsideDir)
+        precondition(!KFNFactoryReset.performIfRequested(in: home))
+        precondition(KFNFactoryReset.isRequested(in: home))
+        precondition(fm.fileExists(atPath: keep.path))
+        precondition(fm.fileExists(atPath: outsideDir.appendingPathComponent("user-save").path))
+        try fm.removeItem(at: tmp)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        precondition(KFNFactoryReset.performIfRequested(in: home))
+        precondition(!fm.fileExists(atPath: keep.path))
+
+        // Scheduling itself must reject a Library symlink rather than writing
+        // a marker into another app's directory.
+        let linkedHome = base.appendingPathComponent("SymlinkHome", isDirectory: true)
+        try fm.createDirectory(at: linkedHome, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: linkedHome.appendingPathComponent("Library"),
+                                  withDestinationURL: outsideDir)
+        do {
+            try KFNFactoryReset.request(in: linkedHome)
+            preconditionFailure("Factory reset request followed a Library symlink")
+        } catch {
+            precondition(!fm.fileExists(atPath: outsideDir.appendingPathComponent(
+                ".kfn-factory-reset-requested").path))
+        }
+        print("PASS: confirmed reset, symlink boundary checks, fail-closed preflight and retry")
     }
 }
