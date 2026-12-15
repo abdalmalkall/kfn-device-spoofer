@@ -60,7 +60,7 @@ struct KFNFactoryResetSettings: View {
     }
 }
 
- 
+
 /// When any part of a confirmed reset fails, keep the user out of the native
 /// runtime and Android disks until the pending wipe can finish safely.
 /// A completed retry requires a cold relaunch before normal initialization.
@@ -71,7 +71,7 @@ struct KFNFactoryResetRecoveryView: View {
         VStack(spacing: 18) {
             Image(systemName: resetCompleted ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
                 .font(.system(size: 44))
-                .foregroundStyle(resetCompleted ? .green : .orange)
+                .foregroundStyle(resetCompleted ? Color.green : Color.orange)
             if resetCompleted {
                 Text("Factory Reset Completed").font(.title2.bold())
                 Text("Fully close and reopen KFN Droid to continue.")
