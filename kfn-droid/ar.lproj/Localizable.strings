@@ -532,3 +532,7 @@
 /* Alpha11 windowed game memory guard */
 "Close KFN Droid fully and reopen it without starting Android to run a game on this iPhone." = "أغلق KFN Droid تماما ثم افتحه مجددا دون تشغيل أندرويد لتشغيل لعبة على هذا الآيفون.";
 "Close Window" = "إغلاق النافذة";
+
+/* Alpha11 reverse memory guard */
+"Game Already Loaded" = "توجد لعبة محمّلة بالفعل";
+"A native Android game is loaded. Fully close and reopen KFN Droid before starting Android." = "توجد لعبة أندرويد محمّلة في الذاكرة. أغلق KFN Droid تماما ثم افتحه مجددا قبل تشغيل محاكي أندرويد.";
