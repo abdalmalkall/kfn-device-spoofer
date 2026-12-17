@@ -1,8 +1,8 @@
 // kfngemini - configure KFNGemini from a terminal.
 //   kfngemini status
-//   kfngemini set baseURL https://api.deepseek.com
-//   kfngemini set apiKey sk-xxxx
-//   kfngemini set model deepseek-chat
+//   kfngemini status
+//   kfngemini set model gemini-3.5-flash-lite
+//   kfngemini set apiKey (enter value privately; see README)
 //   kfngemini unset apiKey
 //   kfngemini test "你好，用一句话介绍你自己"
 
@@ -79,7 +79,7 @@ int main(int argc, char **argv) {
             }
             if (!save(d)) { fprintf(stderr, "cannot write %s\n", SAI_PREFS_PATH.UTF8String); return 1; }
             if ([key isEqualToString:@"apiKey"]) puts("apiKey configured (value hidden)");
-            else printf("%s = %s\\n", key.UTF8String, val.UTF8String);
+            else printf("%s = %s\n", key.UTF8String, val.UTF8String);
             return 0;
         }
 
