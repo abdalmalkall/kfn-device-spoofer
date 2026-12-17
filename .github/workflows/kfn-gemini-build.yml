@@ -1,0 +1,89 @@
+name: KFN Gemini Siri (iOS 16 rootless) — build and verify
+
+on:
+  push:
+    branches: [feat/kfn-gemini-siri-ios16]
+    paths:
+      - "kfn-gemini/**"
+      - ".github/workflows/kfn-gemini-build.yml"
+  pull_request:
+    paths:
+      - "kfn-gemini/**"
+      - ".github/workflows/kfn-gemini-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kfn-gemini-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            kfn-gemini
+      - name: Verify KFN Gemini source and security defaults
+        run: python3 -m unittest discover -s kfn-gemini/tests -v
+
+  build:
+    needs: audit
+    runs-on: macos-15-intel
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            kfn-gemini
+      - name: Install Theos and Apple SDKs
+        uses: waruhachi/theos-action@v2.4.6
+        with:
+          libgcuniversal: "false"
+          altlist: "false"
+      - name: Compile rootless Siri Gemini tweak for arm64 iOS 16
+        working-directory: kfn-gemini
+        run: |
+          set -euo pipefail
+          make clean package FINALPACKAGE=1 DEBUG=0
+          find packages -maxdepth 1 -type f -name '*.deb' -print
+          test "$(find packages -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d ' ')" = 1
+      - name: Upload test package (not auto-published to Sileo)
+        uses: actions/upload-artifact@v4
+        with:
+          name: KFN-Gemini-iOS16-rootless-alpha1
+          path: kfn-gemini/packages/*.deb
+          if-no-files-found: error
+
+  verify:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: KFN-Gemini-iOS16-rootless-alpha1
+          path: dist
+      - name: Check package architecture, dependencies, and rootless payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=(dist/*.deb)
+          test "${#packages[@]}" = 1
+          deb="${packages[0]}"
+          test "$(dpkg-deb -f "$deb" Package)" = com.kfn.gemini
+          test "$(dpkg-deb -f "$deb" Version)" = '0.1.0~alpha1'
+          test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm64
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb" | tee dist/payload.txt
+          grep -Eq 'KFNGemini\.dylib$' dist/payload.txt
+          grep -Eq 'KFNGemini\.plist$' dist/payload.txt
+          grep -Eq '/kfngemini$' dist/payload.txt
+          sha256sum "$deb"
