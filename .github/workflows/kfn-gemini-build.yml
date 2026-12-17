@@ -1,11 +1,6 @@
 name: KFN Gemini Siri (iOS 16 rootless) — build and verify
 
 on:
-  push:
-    branches: [feat/kfn-gemini-siri-ios16]
-    paths:
-      - "kfn-gemini/**"
-      - ".github/workflows/kfn-gemini-build.yml"
   pull_request:
     paths:
       - "kfn-gemini/**"
@@ -17,7 +12,7 @@ permissions:
 
 concurrency:
   group: kfn-gemini-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   audit:
@@ -34,8 +29,8 @@ jobs:
 
   build:
     needs: audit
-    runs-on: macos-26
-    timeout-minutes: 55
+    runs-on: macos-15
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
