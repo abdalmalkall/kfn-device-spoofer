@@ -251,10 +251,10 @@ static BOOL SAISupportsServerTools(void) {
 static NSString *SAISystemPrompt(SAIConfig *cfg) {
     NSDateFormatter *df = [[NSDateFormatter alloc] init];
     df.dateFormat = @"yyyy-MM-dd HH:mm EEEE";
-    df.locale = [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
+    df.locale = [NSLocale localeWithLocaleIdentifier:@"ar_JO"];
     return [cfg.systemPrompt stringByAppendingFormat:
-            @"\n\n当前时间：%@（与时间、日期相关的问题以此为准）。"
-            @"回答只输出纯文本，不要使用 Markdown（星号、井号、反引号、表格、链接语法）。",
+            @"\n\nالوقت المحلي حسب ساعة الآيفون: %@. استخدمه للأسئلة المتعلقة بالتاريخ والوقت، ووضح عندما تحتاج معلومات لحظية غير متاحة."
+            @" أجب بالنص العادي دون تنسيق Markdown أو روابط بصيغ معقدة.",
             [df stringFromDate:[NSDate date]]];
 }
 
