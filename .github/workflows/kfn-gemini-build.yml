@@ -48,8 +48,19 @@ jobs:
           set -euo pipefail
           # Do not combine clean and package in a single Make invocation:
           # Theos evaluates source prerequisites before clean removes generated files.
+          echo "Source inventory and make toolchain"
+          pwd
+          command -v make
+          make --version | head -n 1 || true
+          ls -la KFNGemini.m SAIConfig.m SAIClient.m kfngemini.m Makefile
+          test -s KFNGemini.m
           make clean
-          make package FINALPACKAGE=1 DEBUG=0
+          make package FINALPACKAGE=1 DEBUG=0 || {
+            echo "::error::Theos compile failed; printing make pattern-rule diagnostic"
+            make --debug=i -n all FINALPACKAGE=1 DEBUG=0 > "$RUNNER_TEMP/kfn-gemini-make-debug.txt" 2>&1 || true
+            grep -E 'Trying pattern rule|Considering target file|No rule|KFNGemini.m|Must remake target' "$RUNNER_TEMP/kfn-gemini-make-debug.txt" | tail -n 120 || true
+            exit 1
+          }
           find packages -maxdepth 1 -type f -name '*.deb' -print
           test "$(find packages -maxdepth 1 -type f -name '*.deb' | wc -l | tr -d ' ')" = 1
       - name: Upload test package (not auto-published to Sileo)
