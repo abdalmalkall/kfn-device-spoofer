@@ -1,0 +1,145 @@
+name: Build KFN Droid alpha12 experimental packages
+
+on:
+  push:
+    branches: [fix/kfn-droid-iphone-x-boot-profile]
+    paths:
+      - "kfn-droid/**"
+      - ".github/workflows/kfn-droid-alpha12-build.yml"
+  pull_request:
+    paths:
+      - "kfn-droid/**"
+      - ".github/workflows/kfn-droid-alpha12-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kfn-droid-alpha12-${{ github.ref }}
+  # Test only the newest PR revision; do not cancel protected main release
+  # runs. A stale macOS build must not hold the latest fixes in the queue.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # The repository contains hundreds of MB of historical .deb files.
+          # Test/build jobs only need the source tree; publishing keeps a full checkout.
+          filter: blob:none
+          sparse-checkout: |
+            kfn-droid
+      - name: Test Debian packaging
+        run: |
+          bash -n kfn-droid/build_development.sh
+          bash -n kfn-droid/build_alpha12.sh
+          python3 -m unittest discover -s kfn-droid -v
+          swiftc -swift-version 5 -O kfn-droid/KFNFactoryReset.swift kfn-droid/tests/FactoryResetHarness.swift -o "$RUNNER_TEMP/kfn-factory-reset-test"
+          "$RUNNER_TEMP/kfn-factory-reset-test"
+          python3 -m py_compile kfn-droid/fix_alpha8.py kfn-droid/fix_alpha9.py kfn-droid/fix_alpha10.py kfn-droid/fix_alpha11.py kfn-droid/fix_alpha12.py
+
+      - name: Check transfer and resume on Ubuntu
+        run: |
+          set -euo pipefail
+          husk="$RUNNER_TEMP/husk-transfer"
+          git clone --quiet --branch 3.4 --depth 1 https://github.com/Leviidev/Husk.git "$husk"
+          test "$(git -C "$husk" rev-parse HEAD)" = acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a
+          git -C "$husk" apply "$PWD/kfn-droid/husk-3.4-alpha6.patch"
+          git -C "$husk" apply "$PWD/kfn-droid/husk-3.4-alpha7.patch"
+          python3 "$PWD/kfn-droid/fix_alpha8.py" "$husk"
+          python3 "$PWD/kfn-droid/fix_alpha9.py" "$husk"
+          python3 "$PWD/kfn-droid/fix_alpha10.py" "$husk"
+          python3 "$PWD/kfn-droid/fix_alpha11.py" "$husk"
+          python3 "$PWD/kfn-droid/fix_alpha12.py" "$husk"
+          swiftc -swift-version 5 -O "$husk/src/app/Husk/KFNImageTransfer.swift" \
+            kfn-droid/tests/ImageTransferHarness.swift -o "$RUNNER_TEMP/kfn-transfer-test"
+          python3 -B kfn-droid/tests/test_image_transfer.py "$RUNNER_TEMP/kfn-transfer-test"
+
+  package:
+    needs: tests
+    # Use Apple Silicon runner for Apple Silicon native tools and Homebrew bottles;
+    # cross-compile the iPhone X arm64 target with the pinned iOS SDK.
+    runs-on: macos-26
+    # Keep ample time for Rust, Xcode and the five-package checksum audit.
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # The repository contains hundreds of MB of historical .deb files.
+          # Test/build jobs only need the source tree; publishing keeps a full checkout.
+          filter: blob:none
+          sparse-checkout: |
+            kfn-droid
+
+      - name: Inspect macOS runner and verify iOS toolchain
+        run: |
+          set -euo pipefail
+          sw_vers
+          uname -m
+          test "$(uname -m)" = arm64
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          df -h .
+
+      - name: Install build tools
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          brew install dpkg xcodegen
+          command -v dpkg-deb
+          dpkg-deb --version
+          command -v xcodegen
+          xcodegen --version
+
+      - name: Fetch the pinned Husk runtime resources
+        run: |
+          curl --fail --location --retry 4 -o "$RUNNER_TEMP/Husk-3.4.ipa" \
+            https://github.com/Leviidev/Husk/releases/download/3.4/Husk.ipa
+
+      - name: Compile the patched Husk host
+        run: |
+          bash kfn-droid/build_alpha12.sh "$RUNNER_TEMP/Husk-3.4.ipa" "$RUNNER_TEMP/kfn-alpha12"
+
+      - name: Exercise streaming, resume, integrity and installation
+        run: |
+          set -euo pipefail
+          xcrun swiftc -swift-version 5 -O \
+            "$RUNNER_TEMP/kfn-alpha12/Husk/src/app/Husk/KFNImageTransfer.swift" \
+            kfn-droid/tests/ImageTransferHarness.swift -o "$RUNNER_TEMP/kfn-transfer-test"
+          python3 -B kfn-droid/tests/test_image_transfer.py "$RUNNER_TEMP/kfn-transfer-test" \
+            2>&1 | tee "$RUNNER_TEMP/kfn-download-tests.txt"
+
+      - name: Package, reassemble and verify the signed bundle
+        run: |
+          set -euo pipefail
+          husk="$RUNNER_TEMP/kfn-alpha12/Husk"
+          python3 kfn-droid/package_rootless_alpha12.py \
+            --ipa "$RUNNER_TEMP/Husk-3.4.ipa" \
+            --source-executable "$RUNNER_TEMP/kfn-alpha12/Husk-alpha12" \
+            --entitlements "$husk/src/app/Husk/Husk.entitlements" \
+            --license "$husk/LICENSE" \
+            --out "$RUNNER_TEMP/kfn-droid-debs" | tee "$RUNNER_TEMP/kfn-droid-audit.txt"
+          count=$(ls -1 "$RUNNER_TEMP/kfn-droid-debs"/*.deb | wc -l | tr -d ' ')
+          test "$count" = "5" || { echo "Expected 5 .deb packages, got $count" >&2; exit 1; }
+
+      - name: Upload five packages and source for device testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: KFN-Droid-rootless-alpha12
+          path: |
+            ${{ runner.temp }}/kfn-droid-debs/*.deb
+            ${{ runner.temp }}/kfn-droid-audit.txt
+            ${{ runner.temp }}/kfn-download-tests.txt
+            ${{ runner.temp }}/kfn-alpha12/KFN-Droid-alpha12-source.tar.gz
+          if-no-files-found: error
