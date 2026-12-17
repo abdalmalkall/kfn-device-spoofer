@@ -61,11 +61,10 @@ jobs:
 
   package:
     needs: tests
-    # Intel-hosted macOS uses a separate pool from Apple Silicon; both support
-    # cross-compiling arm64 iOS binaries with Xcode 26.3.
-    runs-on: macos-26-intel
-    # Since Sep 2026 Homebrew has no Intel bottles for many formulae and builds
-    # dependencies from source; an 8-minute step timeout is insufficient.
+    # Use Apple Silicon runner for Apple Silicon native tools and Homebrew bottles;
+    # cross-compile the iPhone X arm64 target with the pinned iOS SDK.
+    runs-on: macos-26
+    # Keep ample time for Rust, Xcode and the five-package checksum audit.
     timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -86,7 +85,7 @@ jobs:
           set -euo pipefail
           sw_vers
           uname -m
-          test "$(uname -m)" = x86_64
+          test "$(uname -m)" = arm64
           test -d "$DEVELOPER_DIR"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
