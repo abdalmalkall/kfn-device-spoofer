@@ -14,7 +14,7 @@ KFNGemini_FILES = KFNGemini.m SAIConfig.m SAIClient.m
 KFNGemini_FRAMEWORKS = Foundation
 KFNGemini_CFLAGS = -fobjc-arc -Wno-unused-function
 
-kfngemini_FILES = kfngemini.m SAIConfig.m SAIClient.m
+kfngemini_FILES = KFNConfigCLI.m SAIConfig.m SAIClient.m
 kfngemini_FRAMEWORKS = Foundation
 kfngemini_CFLAGS = -fobjc-arc
 kfngemini_CODESIGN_FLAGS = -Skfngemini.entitlements

@@ -21,10 +21,18 @@ class KFNGeminiSourceTests(unittest.TestCase):
         self.assertIn("TOOL_NAME = kfngemini", make)
         self.assertIn("ARCHS = arm64", make)
         self.assertIn("THEOS_PACKAGE_SCHEME = rootless", make)
-        for name in ("KFNGemini.m", "KFNGemini.plist", "kfngemini.m",
+        for name in ("KFNGemini.m", "KFNGemini.plist", "KFNConfigCLI.m",
                      "kfngemini.entitlements", "SAIClient.m", "SAIConfig.m",
                      "SAIConfig.h", "SAIClient.h", "LICENSE", "postinst"):
             self.assertTrue((ROOT / name).is_file(), name)
+
+    def test_mac_case_insensitive_checkout_has_no_source_filename_collision(self):
+        # APFS default is case-insensitive. A second *.m filename differing
+        # only in case can overwrite the Siri hook during checkout.
+        names = [p.name.casefold() for p in ROOT.iterdir() if p.is_file()]
+        self.assertEqual(len(names), len(set(names)), "APFS case-fold collision")
+        self.assertIn("KFNConfigCLI.m", self.source("Makefile"))
+        self.assertNotIn("kfngemini.m", self.source("Makefile"))
 
     def test_google_endpoint_defaults_without_api_token(self):
         settings = self.source("SAIConfig.m")
@@ -48,7 +56,7 @@ class KFNGeminiSourceTests(unittest.TestCase):
 
     def test_private_token_defaults(self):
         installer = self.source("postinst")
-        cli = self.source("kfngemini.m")
+        cli = self.source("KFNConfigCLI.m")
         self.assertIn("chmod 0600", installer)
         self.assertNotIn("chmod 0644", installer)
         self.assertIn("<key>debug</key>\n    <false/>", installer)

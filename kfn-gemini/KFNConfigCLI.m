@@ -1,10 +1,9 @@
 // kfngemini - configure KFNGemini from a terminal.
 //   kfngemini status
-//   kfngemini status
 //   kfngemini set model gemini-3.5-flash-lite
 //   kfngemini set apiKey (enter value privately; see README)
 //   kfngemini unset apiKey
-//   kfngemini test "你好，用一句话介绍你自己"
+//   kfngemini test "مرحبا، عرف عن نفسك"
 
 #import <Foundation/Foundation.h>
 #import "SAIConfig.h"
