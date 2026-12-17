@@ -34,7 +34,7 @@ jobs:
 
   build:
     needs: audit
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
