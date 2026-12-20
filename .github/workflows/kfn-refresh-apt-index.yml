@@ -11,6 +11,7 @@ on:
   push:
     branches: [main]
     paths:
+      - "docs/debs/**"
       - "scripts/update_apt.py"
       - "scripts/test_apt_index.py"
       - "scripts/prune_old_debs.py"

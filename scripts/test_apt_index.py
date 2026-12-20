@@ -11,7 +11,7 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 PACKAGES = DOCS / "Packages"
-REQUIRED = {"com.roboa.ios26spoofer", "com.kfn.droid"}
+REQUIRED = {"com.roboa.ios26spoofer", "com.kfn.droid", "com.kfn.gemini"}
 REQUIRED.update(f"com.kfn.droid.runtime{i}" for i in range(1, 5))
 
 
@@ -103,4 +103,4 @@ if __name__ == "__main__":
     packages = parse_packages()
     check_release()
     check_payloads(packages)
-    print("KFN APT index verified: six current packages, matching runtimes, archives and Release checksums.")
+    print("KFN APT index verified: seven current packages, matching runtimes, archives and Release checksums.")

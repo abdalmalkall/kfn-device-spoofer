@@ -8,7 +8,7 @@ import unittest
 from prune_old_debs import prune_old_debs
 
 
-IDS = ["com.roboa.ios26spoofer", "com.kfn.droid"] + [
+IDS = ["com.roboa.ios26spoofer", "com.kfn.droid", "com.kfn.gemini"] + [
     f"com.kfn.droid.runtime{i}" for i in range(1, 5)
 ]
 
@@ -40,7 +40,7 @@ class PruneOldDebsTests(unittest.TestCase):
             self.assertTrue(old.is_file())
             self.assertEqual(prune_old_debs(docs), (1, 8))
             self.assertFalse(old.exists())
-            self.assertEqual(len(list((docs / "debs").glob("*.deb"))), 6)
+            self.assertEqual(len(list((docs / "debs").glob("*.deb"))), 7)
 
     def test_corrupted_indexed_package_aborts_without_deletion(self):
         with tempfile.TemporaryDirectory() as tmp:

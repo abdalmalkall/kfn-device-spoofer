@@ -21,6 +21,7 @@ for deb in debs:
     arch = subprocess.check_output(["dpkg-deb", "-f", str(deb), "Architecture"], text=True).strip()
     supported = (
         pkg == "com.roboa.ios26spoofer"
+        or pkg == "com.kfn.gemini"
         or pkg == "com.kfn.droid"
         or re.fullmatch(r"com\.kfn\.droid\.runtime[1-9][0-9]*", pkg) is not None
     )

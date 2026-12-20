@@ -50,7 +50,7 @@ def prune_old_debs(docs: Path, dry_run: bool = False):
             raise SystemExit(f"Checksum mismatch; nothing removed: {filename}")
         keep.add(deb.name)
 
-    expected = {"com.kfn.droid", "com.roboa.ios26spoofer"}
+    expected = {"com.kfn.droid", "com.roboa.ios26spoofer", "com.kfn.gemini"}
     expected.update(f"com.kfn.droid.runtime{i}" for i in range(1, 5))
     if ids != expected:
         raise SystemExit(f"Unexpected package set; nothing removed: {sorted(ids)}")
