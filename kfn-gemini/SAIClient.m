@@ -63,19 +63,33 @@ static NSString *SAIStripMarkdown(NSString *text) {
 
     return [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
+// Never send hidden model reasoning or <think> markup to Siri's spoken response.
+// Strip complete blocks; drop an unfinished block rather than reading it aloud.
 static NSString *SAIStripReasoning(NSString *s) {
-    NSString *out = s;
-    NSRange open = [out rangeOfString:@"<think"];
-    if (open.location != NSNotFound) {
-        NSRange close = [out rangeOfString:@"<｜end▁of▁thinking｜>" options:0
-                                     range:NSMakeRange(open.location, out.length - open.location)];
-        if (close.location != NSNotFound) {
-            out = [out substringFromIndex:close.location + close.length];
+    if (!s.length) return @"";
+    NSMutableString *out = [s mutableCopy];
+    NSRegularExpression *blocks = [NSRegularExpression regularExpressionWithPattern:
+        @"<think(?:\\s[^>]*)?>[\\s\\S]*?</think\\s*>"
+        options:NSRegularExpressionCaseInsensitive error:NULL];
+    [blocks replaceMatchesInString:out options:0 range:NSMakeRange(0, out.length)
+                      withTemplate:@""];
+
+    // Some providers use a special delimiter rather than </think>.
+    NSString *marker = @"<｜end▁of▁thinking｜>";
+    NSRange endMarker = [out rangeOfString:marker];
+    if (endMarker.location != NSNotFound) {
+        NSRange startMarker = [out rangeOfString:@"<think" options:NSCaseInsensitiveSearch];
+        if (startMarker.location != NSNotFound && startMarker.location < endMarker.location) {
+            [out deleteCharactersInRange:NSMakeRange(startMarker.location,
+                NSMaxRange(endMarker) - startMarker.location)];
         } else {
-            NSRange end = [out rangeOfString:@"</" options:0
-                                       range:NSMakeRange(open.location, out.length - open.location)];
-            if (end.location != NSNotFound) out = [out substringFromIndex:end.location];
+            [out deleteCharactersInRange:endMarker];
         }
+    }
+    NSRange unfinished = [out rangeOfString:@"<think" options:NSCaseInsensitiveSearch];
+    if (unfinished.location != NSNotFound) {
+        [out deleteCharactersInRange:NSMakeRange(unfinished.location,
+                                                out.length - unfinished.location)];
     }
     return SAITrim(out);
 }
@@ -169,9 +183,14 @@ static id SAIJSONPost(NSString *urlStr, NSDictionary *headers, NSDictionary *bod
 
     BOOL timedOut = dispatch_semaphore_wait(
         sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)((timeout + 1.0) * NSEC_PER_SEC))) != 0;
+    if (timedOut) {
+        // Stop the request instead of leaving a timed-out session running.
+        [task cancel];
+        [session invalidateAndCancel];
+        SAIFail(outErr, @"request timed out", 3);
+        return nil;
+    }
     [session finishTasksAndInvalidate];
-
-    if (timedOut) { SAIFail(outErr, @"request timed out", 3); return nil; }
     if (netErr) {
         SAILog(@"net error %@ (%ld) url=%@ body=%lu", netErr.domain, (long)netErr.code, urlStr,
                (unsigned long)req.HTTPBody.length);
