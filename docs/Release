@@ -6,12 +6,12 @@ Version: 1.5.1~grid9
 Architectures: iphoneos-arm64
 Components: main
 Description: KFN device labels and Arabic customizable Lock Screen for rootless iOS
-Date: Tue, 15 Dec 2026 19:01:02 +0000
+Date: Sun, 20 Dec 2026 14:25:15 +0000
 MD5Sum:
- b5875b54a37eacc34a086415b95d53cb             4514 Packages
- ea8330e0bf2ba653107b2937348ba220             1283 Packages.gz
- f033eb4621b35d7112a1dd763047445e             1492 Packages.bz2
+ 8da0f08bc1943409ea3eb473ebe865f6             5300 Packages
+ a94031bf103111894da5f698a12189ad             1527 Packages.gz
+ 2fb9dcaa33c2f51585dc39a40ed81ce4             1744 Packages.bz2
 SHA256:
- e352f944d3d28f4900101baf8a35aa62b7bc85cdc460413910d934cdafbf57b5             4514 Packages
- 3568d3c67dc6ac4d2851baf1692c1ee59d505d64a947ffd52f4eef4bca540430             1283 Packages.gz
- d3d963e67e8c86eaa4bec0f83e26ce028b36012916277fc4a31931cc6ac09e99             1492 Packages.bz2
+ 515e1732855859c1237e180cadc8e8e876fbc22137b16d0004f84bf463edd3a9             5300 Packages
+ cc19c21f8347b1b9f87b1247446ca1502e7356f8f801e54896a697896251466e             1527 Packages.gz
+ ae6cb6cf521929526bb4fa06074e909e8a9c1c204260a48b39e93a1134b35781             1744 Packages.bz2

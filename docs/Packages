@@ -84,6 +84,25 @@ Name: KFN Droid runtime
 Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
 Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/kfn-droid.html
 
+Package: com.kfn.gemini
+Version: 0.1.0~alpha1
+Architecture: iphoneos-arm64
+Maintainer: KFN
+Installed-Size: 204
+Depends: firmware (>= 16.0), ellekit
+Conflicts: com.local.siriai, com.uckermark.siriplus
+Filename: debs/com.kfn.gemini_0.1.0~alpha1_iphoneos-arm64.deb
+Size: 32972
+MD5sum: ff27751fbb4eb84b5a09dfb7c0e440d8
+SHA1: c33680cfbe460e55166d8986ec8b3367cccca6c8
+SHA256: d4679d8ab347b6627398adf3fdd72b6d874baca3c34570021dfbc9bf9e2363db
+Section: Tweaks
+Description: Experimental rootless iOS 16 Siri-to-Gemini voice responses, preserving native Siri device actions.
+Author: KFN (based on GPL-3.0 SiriAI by samwu07)
+Name: KFN Gemini for Siri
+Icon: https://abdalmalkall.github.io/kfn-device-spoofer/CydiaIcon.png
+Depiction: https://abdalmalkall.github.io/kfn-device-spoofer/depiction.html
+
 Package: com.roboa.ios26spoofer
 Version: 1.5.1~grid9
 Architecture: iphoneos-arm64
