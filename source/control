@@ -1,9 +1,11 @@
 Package: com.roboa.ios26spoofer
 Name: KFN Device Spoofer
-Version: 1.5.1~grid9
+Version: 1.5.2~gemini1
 Architecture: iphoneos-arm64
-Description: KFN virtual icon placement with direct touch-release saving (experimental), undo, battery ring and lock screen.
+Description: KFN battery, lock screen and home grid with optional Gemini for Siri on iOS 16 (experimental).
 Maintainer: RoboA
 Author: RoboA
 Section: Tweaks
-Depends: mobilesubstrate, preferenceloader
+Depends: mobilesubstrate, preferenceloader, ellekit, firmware (>= 16.0)
+Conflicts: com.kfn.gemini
+Replaces: com.kfn.gemini

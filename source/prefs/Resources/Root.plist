@@ -4,6 +4,11 @@
 <dict>
 <key>items</key>
 <array>
+    <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>KFN Gemini for Siri</string><key>footerText</key><string>Gemini is experimental, off by default, and sends recognized question text to Google. Siri device actions remain native.</string></dict>
+    <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>Enable Gemini for Siri</string><key>key</key><string>enabled</string><key>defaults</key><string>com.kfn.gemini</string><key>default</key><false/><key>PostNotification</key><string>com.kfn.gemini/preferences.changed</string></dict>
+    <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Set Gemini API key</string><key>action</key><string>editGeminiAPIKey</string></dict>
+    <dict><key>cell</key><string>PSButtonCell</string><key>label</key><string>Gemini model</string><key>action</key><string>editGeminiModel</string></dict>
+
     <dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>ترتيب الأيقونات</string><key>footerText</key><string>Grid 9 على iOS 16: اسحب أيقونة إلى خانة فاضية تظهر باللون الأخضر واترك إصبعك هناك. يحفظ KFN الموقع بشكل مستقل عن قبول iOS للسحب، ثم يعيد رسم الأيقونات. يمكنك أيضا تحديد أيقونة ثم الضغط على خانة فاضية أو تبديل أيقونتين. إذا لم تتحرك، اختر فحص ترتيب الأيقونات وشارك التقرير. الودجات والـ Dock غير مدعومة.</string></dict>
     <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>ترك فراغات بين الأيقونات</string><key>key</key><string>kfnHomeGridEnabled</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><false/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>
     <dict><key>cell</key><string>PSSwitchCell</string><key>label</key><string>التبديل الذكي بين أيقونتين</string><key>key</key><string>kfnHomeGridSmartSwap</string><key>defaults</key><string>com.roboa.ios26spoofer</string><key>default</key><true/><key>PostNotification</key><string>com.roboa.ios26spoofer/preferences.changed</string></dict>

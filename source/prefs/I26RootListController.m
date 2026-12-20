@@ -9,6 +9,8 @@
 extern char **environ;
 static CFStringRef const kDomain = CFSTR("com.roboa.ios26spoofer");
 static CFStringRef const kNotification = CFSTR("com.roboa.ios26spoofer/preferences.changed");
+static CFStringRef const kGeminiDomain = CFSTR("com.kfn.gemini");
+static CFStringRef const kGeminiNotification = CFSTR("com.kfn.gemini/preferences.changed");
 
 static NSString *KFNGet(CFStringRef key, NSString *fallback) {
     CFPreferencesAppSynchronize(kDomain);
@@ -60,6 +62,7 @@ static NSString *KFNArabicFooter(NSString *value) {
     if (!KFNArabicUI() || !value) return value;
     NSDictionary *t=@{
       @"Choose the settings language and apply changes.":@"اختر لغة الإعدادات ثم طبّق التغييرات.",
+      @"Gemini is experimental, off by default, and sends recognized question text to Google. Siri device actions remain native.":@"Gemini تجريبي ومعطّل افتراضياً. عند تفعيله يُرسل نص السؤال إلى Google، بينما أوامر الجهاز تبقى مع Siri.",
       @"Replaces Apple's original battery icon in the status bar. The new white ring shows the real percentage, and becomes green with a bolt while charging. Works wherever the native UIKit status bar is visible. Disable to restore the Apple battery icon.":@"يستبدل أيقونة بطارية iOS الأصلية بدائرة KFN في مكانها بشريط الحالة. تصبح خضراء مع الصاعقة أثناء الشحن. يمكن تعطيل الميزة لاستعادة أيقونة النظام.",
       @"Native replacement follows Apple's battery position automatically. Size is adjustable between 16 and 24. Right/left and X/Y offsets only affect the older floating overlay if native replacement is disabled.":@"المؤشر الجديد يتبع مكان بطارية النظام تلقائيا. يمكن تغيير الحجم من 16 إلى 24. خيارات الجهة والإزاحة مخصصة للوضع العائم القديم فقط.",
       @"Enable the global battery circle on the Lock Screen, Home Screen and in apps. White when unplugged, green with a bolt when charging. The default 24pt size avoids covering Wi-Fi on iPhone X.":@"دائرة البطارية تظهر في شاشة القفل والرئيسية والتطبيقات. بيضاء بدون شاحن وخضراء مع الصاعقة عند الشحن. الحجم الافتراضي 24 لتجنب التداخل مع الواي فاي.",
@@ -81,6 +84,10 @@ static NSString *KFNArabicLabel(NSString *name) {
     if (!KFNArabicUI() || !name) return name;
     NSDictionary *translations=@{
       @"General":@"عام",
+      @"KFN Gemini for Siri":@"KFN Gemini لسيري",
+      @"Enable Gemini for Siri":@"تفعيل Gemini في Siri",
+      @"Set Gemini API key":@"إدخال مفتاح Gemini API",
+      @"Gemini model":@"نموذج Gemini",
       @"Settings language":@"لغة الإعدادات",
       @"Replace iOS battery icon":@"استبدال أيقونة بطارية iOS",
       @"Circular Battery":@"البطارية الدائرية",
@@ -165,6 +172,14 @@ static NSString *KFNArabicLabel(NSString *name) {
 
 - (void)setPreferenceValue:(id)value specifier:(PSSpecifier *)specifier {
     [super setPreferenceValue:value specifier:specifier];
+    if ([[specifier propertyForKey:@"defaults"] isEqual:@"com.kfn.gemini"]) {
+        CFPreferencesAppSynchronize(kGeminiDomain);
+        [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions:@0600}
+           ofItemAtPath:@"/var/mobile/Library/Preferences/com.kfn.gemini.plist" error:NULL];
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+            kGeminiNotification, NULL, NULL, YES);
+        return;
+    }
     if ([[specifier propertyForKey:@"key"] isEqual:@"lockArabicUI"]) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_specifiers=nil;
@@ -213,6 +228,62 @@ static NSString *KFNArabicLabel(NSString *name) {
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+
+
+- (void)kfnEditGemini:(NSString *)key title:(NSString *)title secret:(BOOL)secret {
+    NSString *current = @"";
+    if (!secret) {
+        CFTypeRef v = CFPreferencesCopyAppValue((__bridge CFStringRef)key, kGeminiDomain);
+        if (v) {
+            if (CFGetTypeID(v) == CFStringGetTypeID())
+                current = [(__bridge NSString *)v copy];
+            CFRelease(v);
+        }
+        if (!current.length) current = @"gemini-3.5-flash-lite";
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:KFNArabicLabel(title)
+        message:secret ? (KFNArabicUI()?@"المفتاح مخفي. اتركه فارغاً لحذفه.":@"Key hidden; leave empty to clear.")
+                       : (KFNArabicUI()?@"أدخل معرّف نموذج Gemini.":@"Enter the Gemini model ID.")
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.text = current;
+        field.secureTextEntry = secret;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:KFNArabicUI()?@"إلغاء":@"Cancel"
+        style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:KFNArabicUI()?@"حفظ":@"Save"
+        style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+            NSString *value = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:
+                NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (value.length > (secret ? 1024 : 128) || (!secret && !value.length)) {
+                UIAlertController *bad = [UIAlertController alertControllerWithTitle:KFNArabicUI()?@"قيمة غير صحيحة":@"Invalid value"
+                    message:KFNArabicUI()?@"تحقق من المدخلات":@"Check the entered value"
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [bad addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+                [self presentViewController:bad animated:YES completion:nil];
+                return;
+            }
+            CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                value.length ? (__bridge CFStringRef)value : NULL, kGeminiDomain);
+            BOOL saved = CFPreferencesAppSynchronize(kGeminiDomain);
+            [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions:@0600}
+                ofItemAtPath:@"/var/mobile/Library/Preferences/com.kfn.gemini.plist" error:NULL];
+            if (saved) CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                kGeminiNotification, NULL, NULL, YES);
+            else {
+                UIAlertController *bad = [UIAlertController alertControllerWithTitle:KFNArabicUI()?@"خطأ":@"Error"
+                    message:KFNArabicUI()?@"تعذر حفظ إعداد Gemini.":@"Could not save Gemini configuration."
+                    preferredStyle:UIAlertControllerStyleAlert];
+                [bad addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+                [self presentViewController:bad animated:YES completion:nil];
+            }
+        }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)editGeminiAPIKey { [self kfnEditGemini:@"apiKey" title:@"Set Gemini API key" secret:YES]; }
+- (void)editGeminiModel { [self kfnEditGemini:@"model" title:@"Gemini model" secret:NO]; }
 
 - (void)resetGridPositions {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"استعادة ترتيب الأيقونات"

@@ -2,6 +2,17 @@
 
 تويك Rootless لـ iOS 16، مخصص لـ iPhone X مع Dopamine. يضيف ساعة لشاشة القفل ومؤشر بطارية دائري، ويتيح تغيير اسم الموديل ورقم iOS المعروضين في «حول».
 
+## Gemini Siri integration (one KFN package)
+
+From version `1.5.2~gemini1`, KFN Device Spoofer includes optional
+Gemini Siri injection and a CLI in the same `com.roboa.ios26spoofer`
+package. Settings → KFN Device Spoofer → KFN Gemini for Siri:
+enable the feature, enter your personal Gemini API key, and set model.
+Off by default; recognized question text goes to Google if enabled;
+native Siri device actions remain with Apple. Uninstall previous standalone
+`com.kfn.gemini` to avoid conflicting hooks. Back up before real iOS 16
+tests. GPL-3.0 source and attribution: `source/gemini/`.
+
 ## التثبيت
 
 أضف هذا المصدر إلى [Sileo](sileo://source/https://abdalmalkall.github.io/kfn-device-spoofer/) أو [Zebra](zbra://sources/add/https://abdalmalkall.github.io/kfn-device-spoofer/):

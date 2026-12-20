@@ -1,6 +1,10 @@
 name: Build and publish KFN Device Spoofer
 
 on:
+  pull_request:
+    paths:
+      - "source/**"
+      - ".github/workflows/kfn-build-publish.yml"
   push:
     branches: [main, kfn-battery-statusbar, kfn-home-grid, kfn-grid-interaction, kfn-grid-drop-capture, kfn-grid-placeholder, kfn-grid-late-start, kfn-grid-tap-v5, kfn-grid-smart-v7, kfn-grid-dropfix-v8, kfn-grid-gesture-v9]
     # Run the Spoofer build only for Spoofer source changes. The separate
@@ -33,9 +37,14 @@ jobs:
           libgcuniversal: "false"
           altlist: "false"
 
+      - name: Verify integrated Gemini integration sources
+        run: python3 -m unittest discover -s source/tests -v
+
       - name: Compile rootless tweak
         working-directory: source
-        run: make clean package FINALPACKAGE=1 DEBUG=0
+        run: |
+          make clean
+          make package FINALPACKAGE=1 DEBUG=0
 
       - name: Check package and copy it to repository
         shell: bash
@@ -52,6 +61,9 @@ jobs:
           files=$(dpkg-deb -c "$package")
           grep -q '/iOS26Spoofer\.dylib$' <<<"$files"
           grep -q '/iOS26Spoofer\.plist$' <<<"$files"
+          grep -q '/KFNGemini\.dylib$' <<<"$files"
+          grep -q '/KFNGemini\.plist$' <<<"$files"
+          grep -q '/kfngemini$' <<<"$files"
           mkdir -p docs/debs
           cp "$package" docs/debs/
 
