@@ -1,0 +1,10 @@
+Package: com.kfn.gemini
+Name: KFN Gemini for Siri
+Version: 0.1.0~alpha1
+Architecture: iphoneos-arm64
+Description: Experimental rootless iOS 16 Siri-to-Gemini voice responses, preserving native Siri device actions.
+Maintainer: KFN
+Author: KFN (based on GPL-3.0 SiriAI by samwu07)
+Section: Tweaks
+Depends: firmware (>= 16.0), ellekit
+Conflicts: com.local.siriai, com.uckermark.siriplus
