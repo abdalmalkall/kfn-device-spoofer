@@ -289,7 +289,7 @@ def branding(app, source_build=False):
         ]
     with info_file.open("wb") as f:
         if source_build:
-            info["HuskBuildCommit"] = "acfd7bc-kfn-alpha11"
+            info["HuskBuildCommit"] = "acfd7bc-kfn-" + VERSION.split("~")[-1]
             info.pop("HuskBuildDate", None)
         plistlib.dump(info, f)
 
@@ -495,7 +495,7 @@ def main():
                 (notice / "SOURCE").write_text(
                     "Husk source: https://github.com/Leviidev/Husk/tree/"
                     "acfd7bcb6d1d2f6655a24e43d1d6f87cf142667a\n"
-                    "KFN-Droid-alpha11-source.tar.gz: https://abdalmalkall.github.io/kfn-device-spoofer/sources/KFN-Droid-alpha11-source.tar.gz\n"
+                    f"KFN-Droid-{VERSION.split('~')[-1]}-source.tar.gz: https://abdalmalkall.github.io/kfn-device-spoofer/sources/KFN-Droid-{VERSION.split('~')[-1]}-source.tar.gz\n"
                     "KFN branding / packager: "
                     "https://github.com/abdalmalkall/kfn-device-spoofer/tree/main/kfn-droid\n"
                     "License: GPL-2.0-or-later; bundled libraries retain their own notices.\n")
